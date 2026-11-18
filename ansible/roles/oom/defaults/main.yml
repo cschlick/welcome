@@ -1,0 +1,43 @@
+---
+# Out-of-memory handling: when a job runs a host out of memory, kill THE JOB,
+# early, instead of the desktop or the editor that launched it.
+#
+# Why (2026-11-17, gp7): four phenix runs started by Claude Code inside VS Code
+# filled 15 GiB + swap. The machine thrashed for ~50 min, then the kernel's OOM
+# killer took a 408 MB VS Code helper (Electron sets oom_score_adj=300 on its
+# helpers, worth ~5.6 GB of badness) over a 4 GB phenix (adj 100), and gnome-shell
+# went down with it. The kernel ranks by memory + oom_score_adj, not memory alone.
+#
+# Three parts, all on by default:
+#  1. A Claude Code shell prefix that runs every agent command at
+#     oom_score_adj=1000, so those commands and everything they start outrank
+#     every Electron helper as OOM victims; among themselves, the biggest goes
+#     first. claude-config's settings.json names this path in
+#     CLAUDE_CODE_SHELL_PREFIX, and with the file missing EVERY Bash command
+#     Claude runs fails (exit 127) — so it is installed on every host, before
+#     config_repos checks claude-config out.
+#  2. earlyoom, which kills ONE process (highest oom_score, the same ranking as
+#     the kernel) once RAM and swap fall below the thresholds below, long before
+#     the kernel would act.
+#  3. systemd-oomd masked: it kills whole cgroups, and a job started from VS Code
+#     shares VS Code's cgroup, so it would take the whole editor down.
+oom_manage: true
+
+# Root-owned and outside anything a session can write: Claude Code only trusts
+# a prefix it cannot have been tricked into editing.
+oom_claude_prefix: /usr/local/bin/claude-oom-prefix
+oom_claude_score_adj: 1000
+
+# earlyoom -m / -s: "SIGTERM,SIGKILL" percentages. It acts when available RAM
+# AND free swap are BOTH at or below the threshold. 50% free swap on a 3.3 GiB
+# swap is ~1.6 GiB swapped out: deep enough that normal use never reaches it,
+# early enough to stop a runaway job before the long thrash. On a host with no
+# swap, swap counts as 0% free and only the RAM threshold matters.
+oom_earlyoom_mem: "8,4"
+oom_earlyoom_swap: "50,25"
+# Never killed by earlyoom, whatever their score. Process names (comm), regex.
+oom_earlyoom_avoid: "(^|/)(gnome-shell|Xwayland|gnome-session-.*|gdm.*|systemd|sshd|dbus-.*)$"
+# How often earlyoom logs a memory report, seconds.
+oom_earlyoom_report_interval: 3600
+
+oom_mask_systemd_oomd: true

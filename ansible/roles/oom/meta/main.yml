@@ -1,0 +1,12 @@
+---
+galaxy_info:
+  role_name: oom
+  author: cschlick
+  description: Kill a runaway job early (earlyoom + Claude Code OOM-victim shell prefix) instead of the desktop
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+dependencies: []

@@ -1,0 +1,42 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    # The behaviour that matters: a command run through the prefix, and its
+    # children, carry the raised score.
+    - name: Run a child process through the Claude Code prefix
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/claude-oom-prefix
+          - "sh -c 'cat /proc/self/oom_score_adj'"
+      register: oom_child_adj
+      changed_when: false
+
+    - name: Assert the child inherited oom_score_adj=1000
+      ansible.builtin.assert:
+        quiet: true
+        that: oom_child_adj.stdout | trim == '1000'
+
+    - name: Read the earlyoom config
+      ansible.builtin.slurp:
+        src: /etc/default/earlyoom
+      register: oom_earlyoom_conf
+
+    - name: Assert the thresholds and avoid list rendered
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - "'-m 8,4 -s 50,25' in (oom_earlyoom_conf.content | b64decode)"
+          - "'gnome-shell' in (oom_earlyoom_conf.content | b64decode)"
+
+    - name: Read earlyoom and systemd-oomd unit state
+      ansible.builtin.command: systemctl is-enabled earlyoom.service systemd-oomd.service
+      register: oom_units
+      changed_when: false
+      failed_when: false
+
+    - name: Assert earlyoom enabled and systemd-oomd masked
+      ansible.builtin.assert:
+        quiet: true
+        that: oom_units.stdout_lines == ['enabled', 'masked']

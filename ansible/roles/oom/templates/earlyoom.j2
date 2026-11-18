@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# Sourced by /bin/sh (init script) and read by systemd (earlyoom.service
+# EnvironmentFile). See roles/oom/defaults/main.yml for the reasoning.
+#
+# SIGTERM when available RAM <= {{ oom_earlyoom_mem.split(',')[0] }}% AND free swap <= {{ oom_earlyoom_swap.split(',')[0] }}%;
+# SIGKILL at {{ oom_earlyoom_mem.split(',')[1] }}% / {{ oom_earlyoom_swap.split(',')[1] }}%. Victim = highest oom_score, so Claude-run jobs
+# (oom_score_adj={{ oom_claude_score_adj }} via {{ oom_claude_prefix }}) go first.
+EARLYOOM_ARGS="-r {{ oom_earlyoom_report_interval }} -m {{ oom_earlyoom_mem }} -s {{ oom_earlyoom_swap }} --avoid {{ oom_earlyoom_avoid }}"

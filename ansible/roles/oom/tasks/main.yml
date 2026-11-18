@@ -1,0 +1,61 @@
+---
+# 1. Claude Code shell prefix. Claude Code passes each command as ONE string
+#    argument for a shell to run (it is not a word list), so the wrapper hands
+#    it to bash -c. choom sets the score before exec; children inherit it.
+- name: Install the Claude Code shell prefix that makes agent commands the preferred OOM victim
+  ansible.builtin.copy:
+    content: |
+      #!/bin/sh
+      # Managed by welcome (oom role). Named by CLAUDE_CODE_SHELL_PREFIX in
+      # claude-config: Claude Code passes each command as one string. Runs it at
+      # oom_score_adj={{ oom_claude_score_adj }} so a runaway agent job, not the
+      # editor or desktop, is what the kernel and earlyoom kill.
+      exec /usr/bin/choom -n {{ oom_claude_score_adj }} -- /bin/bash -c "$1"
+    dest: "{{ oom_claude_prefix }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+# 2. earlyoom.
+- name: Install earlyoom
+  ansible.builtin.apt:
+    name: earlyoom
+    state: present
+
+- name: Configure earlyoom thresholds and protected processes
+  ansible.builtin.template:
+    src: earlyoom.j2
+    dest: /etc/default/earlyoom
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart earlyoom
+
+- name: Enable and start earlyoom
+  ansible.builtin.systemd_service:
+    name: earlyoom.service
+    enabled: true
+    state: started
+
+# 3. systemd-oomd. Masking (not just disabling) so a package upgrade or a
+#    socket activation cannot bring it back. Absent package = nothing to mask;
+#    systemd accepts masking a unit that does not exist.
+- name: Stop systemd-oomd
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop:
+    - systemd-oomd.socket
+    - systemd-oomd.service
+  failed_when: false
+  when: oom_mask_systemd_oomd
+
+- name: Mask systemd-oomd
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    masked: true
+  loop:
+    - systemd-oomd.socket
+    - systemd-oomd.service
+  when: oom_mask_systemd_oomd

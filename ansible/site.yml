@@ -35,6 +35,11 @@
       tags: [greasewood, vpn]
     - role: git_identity
       tags: [git_identity, git]
+    # Must precede config_repos: claude-config's CLAUDE_CODE_SHELL_PREFIX names
+    # the wrapper this installs, and without it every Claude Bash command fails.
+    - role: oom
+      when: oom_manage | default(true)
+      tags: [oom, claude]
     # Checks out the private claude-config, codex-config and devin-config repos
     # as ~/.claude, ~/.codex and ~/.config/devin. Each is skipped unless its
     # deploy key is set in the vault. Does not install the tools themselves.
