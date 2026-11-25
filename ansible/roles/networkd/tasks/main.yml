@@ -1,4 +1,27 @@
 ---
+# systemd-networkd does NOT write /etc/resolv.conf. On a host still resolving
+# through ifupdown/dhclient, the cutover below removes the only thing filling
+# that file, and name resolution dies with it. The resolved role would repair
+# that, but it runs AFTER this one and its first task is an apt install — which
+# needs the DNS that has just gone. The result is an unreachable host whose
+# recovery requires a console.
+#
+# So make resolved present and running BEFORE touching the link. apt still
+# works at this point, and once networkd starts it hands the link's DNS
+# straight to a resolver that is already listening. The resolved role then does
+# the resolv.conf swap and verification on a host that can still resolve.
+- name: Ensure systemd-resolved is installed before the cutover
+  ansible.builtin.apt:
+    name: systemd-resolved
+    state: present
+    update_cache: true
+
+- name: Ensure systemd-resolved is running before the cutover
+  ansible.builtin.service:
+    name: systemd-resolved
+    enabled: true
+    state: started
+
 # ─────────────────────────── stage (no live link disruption) ───────────────
 - name: Ensure the networkd config directory exists
   ansible.builtin.file:
