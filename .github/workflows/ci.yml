@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ansible-core and collections
+        run: |
+          pip install ansible-core
+          ansible-galaxy collection install -r ansible/requirements.yml
+
+      - name: Every YAML file parses
+        run: |
+          python - <<'PY'
+          import glob, sys, yaml
+          files = glob.glob("**/*.yml", recursive=True) + glob.glob("**/*.yaml", recursive=True)
+          bad = []
+          for f in files:
+              try:
+                  yaml.safe_load(open(f))
+              except Exception as e:
+                  bad.append(f"{f}: {e}")
+          print(f"checked {len(files)} files")
+          if bad:
+              print("\n".join(bad))
+              sys.exit(1)
+          PY
+
+      - name: Shell scripts parse
+        run: |
+          for f in *.sh ansible/roles/*/files/*.sh; do
+            [ -e "$f" ] || continue
+            bash -n "$f" && echo "ok  $f"
+          done
+
+      # The vault stays encrypted: --syntax-check never evaluates -e @vault.yml.
+      - name: Playbook syntax, every profile
+        working-directory: ansible
+        run: |
+          ansible-playbook -i 'localhost,' -c local site.yml --syntax-check
+          for p in profiles/*.yml; do
+            echo "--- $p"
+            ansible-playbook -i 'localhost,' -c local site.yml -e "@$p" --syntax-check
+          done
+
+      # Advisory for now — it has never been run against this tree, so it is not
+      # allowed to fail the build until someone has worked through its findings.
+      - name: shellcheck (advisory)
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          shellcheck -S warning *.sh ansible/roles/*/files/*.sh
+
+  discover:
+    name: Find role scenarios
+    runs-on: ubuntu-latest
+    outputs:
+      roles: ${{ steps.list.outputs.roles }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          roles=$(find ansible/roles -mindepth 3 -maxdepth 3 -type d -path '*/molecule/default' \
+                  | cut -d/ -f3 | sort | jq -R -s -c 'split("\n")[:-1]')
+          echo "roles=$roles" >> "$GITHUB_OUTPUT"
+          echo "Found $(echo "$roles" | jq 'length') scenarios: $roles"
+
+  molecule:
+    name: molecule / ${{ matrix.role }}
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        role: ${{ fromJSON(needs.discover.outputs.roles) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install the test toolchain
+        run: pip install -r requirements-dev.txt
+
+      # community.docker is the molecule docker driver's own dependency. It is
+      # deliberately NOT in ansible/requirements.yml, which apply.sh installs on
+      # every managed host — no server needs a Docker collection.
+      - name: Install collections
+        run: |
+          ansible-galaxy collection install -r ansible/requirements.yml
+          ansible-galaxy collection install community.docker
+
+      # Debian 13 with systemd as PID 1, so `service` tasks and handlers work.
+      # pre_build_image: true in every scenario, so molecule uses it as-is.
+      - name: Build the systemd test image
+        run: docker build -t molecule-trixie-systemd ansible/roles/ssh/molecule/default
+
+      # Runs the full sequence: syntax, create, converge, idempotence, verify,
+      # destroy. The idempotence step is the valuable one — it catches a task
+      # that reports changed on every run.
+      - name: molecule test
+        working-directory: ansible/roles/${{ matrix.role }}
+        env:
+          ANSIBLE_ROLES_PATH: ${{ github.workspace }}/ansible/roles
+          ANSIBLE_FORCE_COLOR: "1"
+        run: molecule test

@@ -1,0 +1,9 @@
+# Test toolchain for the molecule scenarios. Not needed to APPLY the playbook —
+# apply.sh installs ansible from apt and the collections from
+# ansible/requirements.yml.
+#
+#   pip install -r requirements-dev.txt
+ansible-core
+molecule
+molecule-plugins[docker]
+docker

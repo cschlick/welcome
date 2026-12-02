@@ -88,6 +88,43 @@ symlinked at `/var/log/ansible-apply/latest.log`. If the run leaves the system
 needing a restart, it prints `REBOOT REQUIRED` along with the responsible
 packages.
 
+## Tests
+
+Every role with a `molecule/` directory is tested in a Debian 13 container with
+systemd as PID 1, so `service` tasks and handlers behave as they do on a real
+host. CI runs them on every push and pull request
+(`.github/workflows/ci.yml`): static checks (YAML, shell syntax, playbook
+syntax for every profile) plus one `molecule test` job per role.
+
+To run them locally you need Docker and the test toolchain:
+
+```bash
+pip install -r requirements-dev.txt
+ansible-galaxy collection install -r ansible/requirements.yml
+ansible-galaxy collection install community.docker   # the driver's own dependency
+docker build -t molecule-trixie-systemd ansible/roles/ssh/molecule/default
+```
+
+Then run one role's scenario from its own directory:
+
+```bash
+cd ansible/roles/disable_cups && molecule test
+```
+
+`molecule test` runs syntax, create, converge, **idempotence**, verify and
+destroy. The idempotence step is the one that earns its keep: it fails any task
+that reports `changed` on a second run.
+
+Two things that bite when setting this up. Molecule only searches
+`~/.ansible/collections`, so install collections with `-p ~/.ansible/collections`
+if a Homebrew Ansible has put them somewhere of its own. And on macOS the Docker
+socket is not `/var/run/docker.sock`, so molecule cannot find the daemon until
+you point it at the real one:
+
+```bash
+export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+```
+
 ## Joining the mesh from the console
 
 `bootstrap-remote.sh` prompts for an invite token, which works when you are
