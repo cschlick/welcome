@@ -23,3 +23,19 @@ greasewood_ref: main
 # high-entropy vault password, and prefer a single-use or expiring invite over
 # a standing one where Greasewood supports it.
 greasewood_join_token: ""
+
+# Greasewood upgrades itself only when its mesh config says so; the project
+# default is off. Setting it here makes automatic upgrades this fleet's default
+# without changing anything upstream.
+greasewood_auto_upgrade: true
+
+# Restarting the daemon tears down the mesh interface, so it cuts an apply that
+# arrived over the mesh — the reason this role never restarts for a code
+# upgrade. Right after a join it is safe: the host was not on the mesh when the
+# run started, so nothing can be reaching it that way, and the role restarts
+# then without asking.
+#
+# On a host ALREADY on the mesh, enabling the flag still needs a restart that
+# the role will not take on its own. It reports what to run instead. Set this
+# true to accept the interruption and have the role restart anyway.
+greasewood_restart_joined_hosts: false

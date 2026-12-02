@@ -19,7 +19,9 @@ ssh_authorized_keys_exclusive: true  # remove keys not present in the vault
 # VNC or a console — the token is too long to retype, but the vault password
 # that decrypts it is not. The role skips the join when the host already has a
 # gw-* interface, so re-runs are safe. Empty (the role default) = install the
-# client without joining.
+# client without joining. Joining also turns on Greasewood's own automatic
+# upgrades (auto_upgrade in the mesh config, off upstream by default); set
+# greasewood_auto_upgrade=false to leave that alone.
 
 # --- git_identity role ---
 # Sets user.name/user.email in ~user/.gitconfig (defaults: cschlick and the

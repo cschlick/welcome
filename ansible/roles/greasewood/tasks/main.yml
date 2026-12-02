@@ -82,3 +82,78 @@
   when:
     - greasewood_join is not skipped
     - greasewood_join.rc | default(0) != 0
+
+# `gw join` writes /etc/greasewood_<mesh>.toml and installs greasewood@<mesh>.
+# `contains` keeps this to configs that actually have the section: lineinfile
+# appends to END OF FILE when insertafter does not match, which in a TOML file
+# means dropping the key into whatever section happens to be last.
+- name: Find mesh configs with a [network] section
+  ansible.builtin.find:
+    paths: /etc
+    patterns: "greasewood_*.toml"
+    contains: '^\[network\]'
+  register: greasewood_configs
+  when: greasewood_auto_upgrade
+
+- name: Find every mesh config
+  ansible.builtin.find:
+    paths: /etc
+    patterns: "greasewood_*.toml"
+  register: greasewood_configs_all
+  when: greasewood_auto_upgrade
+
+- name: Warn about a mesh config with no [network] section
+  ansible.builtin.debug:
+    msg: >-
+      {{ item }} has no [network] section, so auto_upgrade was not set in it.
+      Add the section and re-run, or set the key by hand.
+  loop: >-
+    {{ (greasewood_configs_all.files | default([]) | map(attribute='path') | list)
+       | difference(greasewood_configs.files | default([]) | map(attribute='path') | list) }}
+  when: greasewood_auto_upgrade
+
+- name: Enable automatic upgrades in each mesh config
+  ansible.builtin.lineinfile:
+    path: "{{ item.path }}"
+    regexp: '^\s*auto_upgrade\s*='
+    line: "auto_upgrade = true"
+    insertafter: '^\[network\]'
+    state: present
+  loop: "{{ greasewood_configs.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: greasewood_auto_upgrade_set
+  when: greasewood_auto_upgrade
+
+# The daemon reads its config only at startup. Restart only where that cannot
+# cut the run: after a join in THIS run, or when explicitly allowed.
+- name: Restart the daemon so it picks up automatic upgrades
+  ansible.builtin.service:
+    name: >-
+      greasewood@{{ item.item.path | basename
+                    | regex_replace('^greasewood_(.*)\.toml$', '\1') }}
+    state: restarted
+  loop: "{{ greasewood_auto_upgrade_set.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.path | default('') }}"
+  when:
+    - item.changed | default(false)
+    - (greasewood_join is defined and greasewood_join is not skipped)
+      or greasewood_restart_joined_hosts
+
+- name: Report a mesh config that needs a daemon restart
+  ansible.builtin.debug:
+    msg: >-
+      auto_upgrade is now set in {{ item.item.path }}, but the daemon was not
+      restarted because this host was already on the mesh and a restart would
+      drop the interface. Apply it when convenient with:
+      sudo systemctl restart
+      greasewood@{{ item.item.path | basename
+                    | regex_replace('^greasewood_(.*)\.toml$', '\1') }}
+  loop: "{{ greasewood_auto_upgrade_set.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.path | default('') }}"
+  when:
+    - item.changed | default(false)
+    - greasewood_join is not defined or greasewood_join is skipped
+    - not greasewood_restart_joined_hosts
