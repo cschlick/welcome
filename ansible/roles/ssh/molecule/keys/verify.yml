@@ -1,0 +1,39 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    key_old: "AAAAC3NzaC1lZDI1NTE5AAAAIDc/WiMGQsZ5iWIhfuiRkyY7aPsfE9vyQmnFHOuqtDV/"
+    key_new: "AAAAC3NzaC1lZDI1NTE5AAAAIA8UYAi+cqfq9glNvAkGv2buldiAUlAHFBMrlu/m6bKw"
+  tasks:
+    - name: Read the resulting authorized_keys
+      ansible.builtin.slurp:
+        src: /home/deploy/.ssh/authorized_keys
+      register: ssh_keys_file
+
+    - name: Assert the vaulted key is installed and the stale one is gone
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          authorized_keys is not exactly the configured key. With
+          ssh_authorized_keys_exclusive the file must hold the listed key and
+          nothing else — this is what key rotation relies on.
+        that:
+          - key_new in (ssh_keys_file.content | b64decode)
+          - key_old not in (ssh_keys_file.content | b64decode)
+          - (ssh_keys_file.content | b64decode).split('\n')
+            | select('match', '^ssh-') | list | length == 1
+
+    - name: Read the effective sshd config
+      ansible.builtin.command: sshd -T
+      register: ssh_sshd_t
+      changed_when: false
+
+    # The default is "no if at least one key is present". The headless scenario
+    # covers the keyless side of that switch; this covers the other.
+    - name: Assert password auth switched off once a key exists
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - "'passwordauthentication no' in ssh_sshd_t.stdout_lines"
+          - "'allowusers deploy' in ssh_sshd_t.stdout_lines"

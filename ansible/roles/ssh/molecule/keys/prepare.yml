@@ -1,0 +1,29 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Create the deploy account
+      ansible.builtin.user:
+        name: deploy
+        shell: /bin/bash
+        create_home: true
+
+    - name: Create its .ssh directory
+      ansible.builtin.file:
+        path: /home/deploy/.ssh
+        state: directory
+        owner: deploy
+        group: deploy
+        mode: "0700"
+
+    # A key that is NOT in ssh_authorized_keys. Exclusive mode must remove it:
+    # that removal is the rotation mechanism, and it is also how a wrong vault
+    # entry locks you out of a live host.
+    - name: Install a stale authorized key
+      ansible.builtin.copy:
+        content: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDc/WiMGQsZ5iWIhfuiRkyY7aPsfE9vyQmnFHOuqtDV/ old@fixture\n"
+        dest: /home/deploy/.ssh/authorized_keys
+        owner: deploy
+        group: deploy
+        mode: "0600"

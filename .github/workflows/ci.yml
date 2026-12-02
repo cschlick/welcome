@@ -70,25 +70,29 @@ jobs:
     name: Find role scenarios
     runs-on: ubuntu-latest
     outputs:
-      roles: ${{ steps.list.outputs.roles }}
+      scenarios: ${{ steps.list.outputs.scenarios }}
     steps:
       - uses: actions/checkout@v4
+      # Every scenario, not just molecule/default — a role can carry more than
+      # one (ssh has `keys` alongside it), and each needs its own job.
       - id: list
         run: |
-          roles=$(find ansible/roles -mindepth 3 -maxdepth 3 -type d -path '*/molecule/default' \
-                  | cut -d/ -f3 | sort | jq -R -s -c 'split("\n")[:-1]')
-          echo "roles=$roles" >> "$GITHUB_OUTPUT"
-          echo "Found $(echo "$roles" | jq 'length') scenarios: $roles"
+          scenarios=$(find ansible/roles -mindepth 3 -maxdepth 3 -type d -path '*/molecule/*' \
+                      | awk -F/ '{printf "{\"role\":\"%s\",\"scenario\":\"%s\"}\n", $3, $5}' \
+                      | sort | jq -s -c '.')
+          echo "scenarios=$scenarios" >> "$GITHUB_OUTPUT"
+          echo "Found $(echo "$scenarios" | jq 'length') scenarios"
+          echo "$scenarios" | jq -r '.[] | "  \(.role) / \(.scenario)"'
 
   molecule:
-    name: molecule / ${{ matrix.role }}
+    name: molecule / ${{ matrix.role }} / ${{ matrix.scenario }}
     needs: discover
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       max-parallel: 6
       matrix:
-        role: ${{ fromJSON(needs.discover.outputs.roles) }}
+        include: ${{ fromJSON(needs.discover.outputs.scenarios) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -121,4 +125,4 @@ jobs:
         env:
           ANSIBLE_ROLES_PATH: ${{ github.workspace }}/ansible/roles
           ANSIBLE_FORCE_COLOR: "1"
-        run: molecule test
+        run: molecule test -s "${{ matrix.scenario }}"

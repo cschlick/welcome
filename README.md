@@ -105,10 +105,11 @@ ansible-galaxy collection install community.docker   # the driver's own dependen
 docker build -t molecule-trixie-systemd ansible/roles/ssh/molecule/default
 ```
 
-Then run one role's scenario from its own directory:
+Then run a role's scenario from its own directory:
 
 ```bash
 cd ansible/roles/disable_cups && molecule test
+cd ansible/roles/ssh && molecule test -s keys   # a named scenario
 ```
 
 `molecule test` runs syntax, create, converge, **idempotence**, verify and
