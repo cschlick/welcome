@@ -57,6 +57,11 @@ mounts_manage: false
 # Visual Studio Code, from Microsoft's apt repository. Off on headless hosts.
 vscode_manage: true
 
+# GNOME defaults in the system dconf database: animations off, which matters
+# most on a VM rendering in software over RDP. The user can still turn them
+# back on. See roles/gnome_defaults/defaults/main.yml.
+gnome_defaults_manage: true
+
 # --- firewall -----------------------------------------------------------
 # nftables stays on: the input policy is still drop, SSH is still the only
 # inbound TCP. mDNS needs an explicit hole because multicast replies come from

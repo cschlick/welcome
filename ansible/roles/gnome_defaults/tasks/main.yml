@@ -1,0 +1,44 @@
+---
+- name: Install the dconf command-line tool
+  ansible.builtin.apt:
+    name: dconf-cli
+    state: present
+
+# dconf reads system databases only when the user profile lists them. Debian
+# ships no /etc/dconf/profile/user, so this creates it; if one exists, the
+# lines are added without disturbing its other databases. user-db must come
+# first so the user's own settings take precedence.
+- name: Read the user dconf profile from the user database first
+  ansible.builtin.lineinfile:
+    path: /etc/dconf/profile/user
+    line: user-db:user
+    insertbefore: BOF
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Update dconf databases
+
+- name: Add the local system database to the user dconf profile
+  ansible.builtin.lineinfile:
+    path: /etc/dconf/profile/user
+    line: system-db:local
+    insertafter: EOF
+  notify: Update dconf databases
+
+- name: Create the local dconf keyfile directory
+  ansible.builtin.file:
+    path: /etc/dconf/db/local.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the GNOME defaults keyfile
+  ansible.builtin.template:
+    src: 00-welcome.j2
+    dest: /etc/dconf/db/local.d/00-welcome
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Update dconf databases

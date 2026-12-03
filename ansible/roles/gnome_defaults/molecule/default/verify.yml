@@ -1,0 +1,28 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    # What a session would see: dconf resolves the key through the compiled
+    # local database. No user-db exists for root here, so the default shows.
+    - name: Read the key through the dconf profile
+      ansible.builtin.command: dconf read /org/gnome/desktop/interface/enable-animations
+      environment:
+        DCONF_PROFILE: /etc/dconf/profile/user
+      register: gnome_animations
+      changed_when: false
+
+    - name: Assert animations default to off
+      ansible.builtin.assert:
+        quiet: true
+        that: gnome_animations.stdout | trim == 'false'
+
+    - name: Read the user dconf profile
+      ansible.builtin.slurp:
+        src: /etc/dconf/profile/user
+      register: gnome_profile
+
+    - name: Assert the user database comes before the local one
+      ansible.builtin.assert:
+        quiet: true
+        that: (gnome_profile.content | b64decode).splitlines()[:2] == ['user-db:user', 'system-db:local']

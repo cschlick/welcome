@@ -1,0 +1,16 @@
+---
+# GNOME settings defaults, written to the system dconf database (local) rather
+# than set with gsettings: gsettings needs the user's running session bus, which
+# a playbook run does not have. A system default applies on the next login
+# without one, and anything the user sets themselves still wins over it.
+# Off on headless hosts; the desktop profile turns it on.
+gnome_defaults_manage: false
+
+# schema path (slashes) -> { key: GVariant value }. Rendered verbatim.
+gnome_defaults:
+  # On a VM without 3D acceleration gnome-shell renders with llvmpipe on the
+  # CPU, and over RDP every frame is then captured and encoded on the CPU too.
+  # Animations are most of what it draws; turning them off made gp7 visibly
+  # responsive again (2026-12-03).
+  org/gnome/desktop/interface:
+    enable-animations: "false"

@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+# System defaults (not locks): the user's own settings override these.
+# See roles/gnome_defaults/defaults/main.yml.
+{% for schema, keys in gnome_defaults | dictsort %}
+
+[{{ schema }}]
+{% for key, value in keys | dictsort %}
+{{ key }}={{ value }}
+{% endfor %}
+{% endfor %}

@@ -26,6 +26,9 @@
     - role: vscode
       when: vscode_manage | default(false)
       tags: [vscode]
+    - role: gnome_defaults
+      when: gnome_defaults_manage | default(false)
+      tags: [gnome_defaults, gnome]
     - role: ghostty_terminfo
       tags: [ghostty_terminfo, terminfo]
     - role: ssh_workspace
