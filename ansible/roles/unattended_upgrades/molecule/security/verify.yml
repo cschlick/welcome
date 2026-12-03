@@ -1,0 +1,21 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read 50unattended-upgrades
+      ansible.builtin.slurp:
+        src: /etc/apt/apt.conf.d/50unattended-upgrades
+      register: uu_policy
+
+    - name: Assert only the security origin is configured
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          mode=security did not render a security-only Origins-Pattern.
+          The stable and/or -updates origins leaked in, so opting out of the
+          "all" default no longer narrows what gets upgraded.
+        that:
+          - "'-security,label=Debian-Security' in (uu_policy.content | b64decode)"
+          - "'codename=${distro_codename},label=Debian' not in (uu_policy.content | b64decode)"
+          - "'codename=${distro_codename}-updates' not in (uu_policy.content | b64decode)"

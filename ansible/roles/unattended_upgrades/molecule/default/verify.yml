@@ -38,13 +38,13 @@
           - "'APT::Periodic::Unattended-Upgrade \"1\";' in (uu_periodic.content | b64decode)"
           - "'APT::Periodic::Update-Package-Lists \"1\";' in (uu_periodic.content | b64decode)"
 
-    - name: Assert the policy rendered with the 'all' origins branch
+    - name: Assert the policy rendered with the default ('all') origins branch
       ansible.builtin.assert:
         quiet: true
         that:
           # The security origin is always present...
           - "'-security,label=Debian-Security' in (uu_policy.content | b64decode)"
-          # ...and converge set mode=all, so the stable + updates origins appear too.
+          # ...and the default mode is all, so the stable + updates origins appear too.
           - "'codename=${distro_codename},label=Debian' in (uu_policy.content | b64decode)"
           - "'codename=${distro_codename}-updates' in (uu_policy.content | b64decode)"
           - "'Automatic-Reboot \"false\";' in (uu_policy.content | b64decode)"

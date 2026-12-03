@@ -1,0 +1,12 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    # The non-default branch: security-only origins. The role default is "all"
+    # (see defaults/main.yml), so a host that needs the narrow policy has to ask
+    # for it — this scenario is what keeps that opt-out working.
+    unattended_upgrades_apply: false
+    unattended_upgrades_mode: security
+  roles:
+    - role: unattended_upgrades

@@ -34,6 +34,11 @@ ssh_authorized_keys_exclusive: true  # remove keys not present in the vault
 # ~user/.codex, ~user/.config/devin and (desktops only) ~user/.config/Code/User. An empty key = skip that repo. The tools themselves are
 # never installed by this playbook. See roles/config_repos/defaults/main.yml.
 
+# --- unattended_upgrades role ---
+# "all" (the role default) auto-applies Debian-Security plus the stable pocket
+# and <codename>-updates. Set unattended_upgrades_mode: security for a host that
+# should take security fixes only. Nothing reboots on its own either way.
+
 # --- accounts role ---
 # Passwords are deliberately outside scope: the accounts role never reads or
 # changes user's password. Set it securely through the console or `passwd`.

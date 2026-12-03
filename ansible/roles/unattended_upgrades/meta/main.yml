@@ -2,7 +2,7 @@
 galaxy_info:
   role_name: unattended_upgrades
   author: cschlick
-  description: Install and configure unattended-upgrades (security-only or all stable) — port of lib/upgrades.py + configs/unattended-upgrades
+  description: Install and configure unattended-upgrades (all stable by default, or security-only) — port of lib/upgrades.py + configs/unattended-upgrades
   license: MIT
   min_ansible_version: "2.15"
   platforms:
