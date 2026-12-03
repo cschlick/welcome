@@ -14,16 +14,26 @@
 #   ./bootstrap-remote.sh user@HOST --profile vmhost
 welcome_profile: vmhost
 
-# --- networking: owned by the host, not by welcome -----------------------
-# A VM host's bridge is configured by whatever already brings it up (dhcpcd,
-# ifupdown, netplan). The networkd role migrates the box onto systemd-networkd
-# and masks networking.service, which drops the bridge — and with it every
-# guest's connectivity and the SSH session applying the change.
+# --- networking: the host's topology, not welcome's ----------------------
+# The networkd role installs /etc/systemd/network/10-ethernet.network with
+# `[Match] Name=en*` and plain DHCP. That is right for a single-NIC server and
+# wrong for a VM host, where the onboard NIC is a BRIDGE SLAVE. networkd applies
+# the first matching .network in lexicographic FILENAME order, so a file named
+# 10- can outrank the host's own bridge config and reconfigure the NIC as a
+# standalone DHCP interface — pulling it out of the bridge and taking every
+# guest's uplink, plus the address the host is reached on, with it.
+#
+# Note this is not a question of which manager owns the link. A VM host may
+# already be running systemd-networkd; the role's generic unit is still the
+# wrong description of its topology. Check the filename ordering in
+# /etc/systemd/network before ever setting this true on a bridged host.
 networkd_manage: false
 
-# The resolved role swaps /etc/resolv.conf and restarts systemd-networkd.
-# libvirt runs its own dnsmasq for the NAT network, and the host's resolver is
-# usually written by the same DHCP client that owns the bridge.
+# The resolved role points /etc/resolv.conf at the stub and then RESTARTS
+# systemd-networkd to re-push link DNS. On a VM host that restart reconfigures
+# the bridge every guest's traffic crosses, and that same swap-then-restart
+# sequence is what dropped DNS on another host in this fleet. Enable per host
+# once a networkd restart there is known to be uneventful.
 resolved_manage: false
 
 # --- memory ---------------------------------------------------------------
