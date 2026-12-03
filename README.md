@@ -340,10 +340,10 @@ in role variables rather than ceded, so it is validated before being swapped in
 and it travels with the repository:
 
 ```yaml
-nftables_forward_interfaces: [br0]        # guests bridged onto the LAN
-nftables_ssh_interfaces: [br0, wg-personal]
-nftables_interface_tcp_ports:
-  - interfaces: [wg-personal]
+nftables_forward_interfaces: [br0]   # guests bridged onto the LAN
+nftables_ssh_interfaces: [br0]       # plus gw-*, which the template always allows
+nftables_interface_tcp_ports:        # a port on named interfaces only
+  - interfaces: [br0]
     ports: [9090]
     comment: cockpit
 ```

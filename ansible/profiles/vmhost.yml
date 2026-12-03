@@ -43,20 +43,24 @@ mounts_manage: false
 nftables_forward_interfaces:
   - br0
 
-# Cockpit's web UI. Deliberately NOT nftables_extra_tcp_ports, which would open
-# 9090 on every interface including the guest-facing ones: an admin UI should
-# not be reachable from a VM. Greasewood already reaches it through the blanket
-# `iifname "gw-*" accept` rule in the template, so the mesh needs no entry here.
-nftables_interface_tcp_ports:
-  - interfaces: [wg-personal]
-    ports: [9090]
-    comment: cockpit
+# Cockpit's web UI needs no rule: the template's blanket `iifname "gw-*" accept`
+# already reaches it over the mesh, which is the only path that has ever carried
+# an administrative session to one of these hosts.
+#
+# If a host ever needs Cockpit off the mesh, scope it per interface rather than
+# reaching for nftables_extra_tcp_ports — that opens 9090 on EVERY interface,
+# the guest-facing ones included, and an admin UI must not be reachable from a
+# VM. Note that this exposes it to everything on the LAN:
+#
+#   nftables_interface_tcp_ports:
+#     - interfaces: [br0]
+#       ports: [9090]
+#       comment: cockpit
 
-# SSH, limited to the bridge and the WireGuard tunnel. The template always
-# accepts SSH on gw-* as well, so the mesh stays a way in if this list is wrong.
+# SSH, limited to the bridge. The template always accepts SSH on gw-* too, so
+# the mesh stays a way in if this list is wrong.
 # NOTE: unlike a hand-written rule, the role applies no accept-side rate limit —
 # crossing one falls through to the drop policy and impedes legitimate
 # reconnects. fail2ban is what handles repeated failures.
 nftables_ssh_interfaces:
   - br0
-  - wg-personal
