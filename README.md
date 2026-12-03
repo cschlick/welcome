@@ -327,13 +327,40 @@ blacklist, group pruning, cups and mDNS management. What it gives up is
 welcome's opinion about networking, because the bridge and the guest traffic
 crossing it are the reason the machine exists:
 
-- **`networkd` and `resolved` are off.** The bridge is already brought up by
-  something else (dhcpcd, ifupdown, netplan). Migrating it to systemd-networkd
-  masks `networking.service` and drops the bridge — taking every guest's
-  connectivity and the SSH session applying the change with it.
+- **`resolved` is off.** The role points `/etc/resolv.conf` at the stub and then
+  restarts `systemd-networkd` to re-push link DNS. That restart reconfigures the
+  bridge every guest's traffic crosses, and the same swap-then-restart sequence
+  has dropped DNS on a host in this fleet before.
 - **`mounts` is off.** A 2G RAM-backed `/tmp` with `/var/tmp` bound onto it is
   memory taken from guests, and it counts against the same available-memory
   figure earlyoom triggers on.
+
+The bridge itself **is** managed, through the networkd role's bridge mode:
+
+```yaml
+networkd_manage: true
+networkd_bridge: br0
+networkd_bridge_slaves: [eno1]   # hardware-specific; check per machine
+```
+
+This matters because the role's default unit matches `Name=en*` and asks for
+DHCP — correct for a single-NIC server, wrong for a VM host whose NIC is a
+bridge *port*. networkd applies the first matching `.network` in lexicographic
+**filename** order, so whether that generic unit hijacks the NIC out of the
+bridge depends on nothing but how the files happen to be named. Bridge mode
+writes `10-<bridge>.netdev`, `10-<port>.network` and `20-<bridge>.network`, and
+deletes the generic unit so there is no race left to lose.
+
+Two things the role refuses rather than half-does: a bridge with an empty
+`networkd_bridge_slaves`, and a port the host does not actually have. Both
+produce a bridge with no uplink, which is a lockout rather than a
+misconfiguration, so they fail before anything is written.
+
+When adopting this on a host that already had hand-written units, delete any
+`.network` for a port whose filename is not `10-<port>.network` — a leftover
+that sorts earlier keeps winning silently. The first apply after adopting it
+does restart `systemd-networkd`, so pair it with a reboot window; later applies
+skip the restart unless a unit actually changed.
 
 Unlike the router profile, **nftables stays managed.** The firewall is expressed
 in role variables rather than ceded, so it is validated before being swapped in

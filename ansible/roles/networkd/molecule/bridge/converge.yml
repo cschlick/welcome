@@ -1,0 +1,13 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    # Stage only — the live cutover would sever the container's docker network.
+    networkd_apply: false
+    # The VM-host shape. eth0 is the container's real interface, so the guard
+    # that every port must exist is genuinely satisfied rather than bypassed.
+    networkd_bridge: br0
+    networkd_bridge_slaves: [eth0]
+  roles:
+    - role: networkd

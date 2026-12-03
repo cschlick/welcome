@@ -1,4 +1,26 @@
 ---
+# ───────────────────────── guards (nothing written yet) ────────────────────
+# A bridge with no working port has no uplink, which is a lockout rather than a
+# misconfiguration — so both of these refuse the run before any file is touched
+# rather than leaving the host to come back unreachable.
+- name: Require at least one port for a managed bridge
+  ansible.builtin.assert:
+    that: networkd_bridge_slaves | length > 0
+    fail_msg: >-
+      networkd_bridge is "{{ networkd_bridge }}" but networkd_bridge_slaves is
+      empty. A bridge with nothing enslaved to it has no path off the machine.
+  when: networkd_bridge | length > 0
+
+- name: Require every bridge port to exist on this host
+  ansible.builtin.assert:
+    that: item in ansible_interfaces
+    fail_msg: >-
+      networkd_bridge_slaves names "{{ item }}", which this host does not have.
+      Present: {{ ansible_interfaces | sort | join(', ') }}. Enslaving a NIC
+      that does not exist leaves {{ networkd_bridge }} with no uplink.
+  loop: "{{ networkd_bridge_slaves }}"
+  when: networkd_bridge | length > 0
+
 # systemd-networkd does NOT write /etc/resolv.conf. On a host still resolving
 # through ifupdown/dhclient, the cutover below removes the only thing filling
 # that file, and name resolution dies with it. The resolved role would repair
@@ -38,6 +60,49 @@
     owner: root
     group: root
     mode: "0644"
+  when: networkd_bridge | length == 0
+  register: networkd_unit_ethernet
+
+# Leaving this behind on a bridged host is the hazard the bridge mode exists to
+# avoid: it matches en*, asks for DHCP on the port, and whether it beats the
+# port's own unit comes down to which filename sorts first.
+- name: Remove the generic ethernet unit when a bridge is managed
+  ansible.builtin.file:
+    path: /etc/systemd/network/10-ethernet.network
+    state: absent
+  when: networkd_bridge | length > 0
+  register: networkd_unit_ethernet_gone
+
+- name: Install the bridge netdev
+  ansible.builtin.template:
+    src: bridge.netdev.j2
+    dest: "/etc/systemd/network/10-{{ networkd_bridge }}.netdev"
+    owner: root
+    group: root
+    mode: "0644"
+  when: networkd_bridge | length > 0
+  register: networkd_unit_netdev
+
+- name: Enslave each port to the bridge
+  ansible.builtin.template:
+    src: bridge-slave.network.j2
+    dest: "/etc/systemd/network/10-{{ item }}.network"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ networkd_bridge_slaves }}"
+  when: networkd_bridge | length > 0
+  register: networkd_unit_ports
+
+- name: Install the bridge .network unit
+  ansible.builtin.template:
+    src: bridge.network.j2
+    dest: "/etc/systemd/network/20-{{ networkd_bridge }}.network"
+    owner: root
+    group: root
+    mode: "0644"
+  when: networkd_bridge | length > 0
+  register: networkd_unit_bridge
 
 - name: Enable systemd-networkd (started during cutover / on next boot)
   ansible.builtin.service:
@@ -101,11 +166,30 @@
 # ─────────────────────────── live cutover (gated) ──────────────────────────
 # Start networkd FIRST so it claims the link (same DHCP IP), THEN tear down
 # ifupdown — minimising the window where neither manager holds the interface.
+- name: Note whether any networkd unit changed
+  ansible.builtin.set_fact:
+    networkd_units_changed: >-
+      {{ (networkd_unit_ethernet.changed | default(false))
+         or (networkd_unit_ethernet_gone.changed | default(false))
+         or (networkd_unit_netdev.changed | default(false))
+         or (networkd_unit_bridge.changed | default(false))
+         or ((networkd_unit_ports.results | default([]))
+             | selectattr('changed', 'defined') | selectattr('changed')
+             | list | length > 0) }}
+
+# A restart reconfigures every link, which on a VM host means the bridge all
+# the guests cross. Worth it to claim the links during the cutover or to pick up
+# a config change — pure risk on a re-run that changed nothing, which is what
+# every apply after the first one is.
 - name: Start systemd-networkd to take over the links
   ansible.builtin.service:
     name: systemd-networkd
     state: restarted
-  when: networkd_apply
+  when:
+    - networkd_apply
+    - networkd_units_changed | bool
+      or (ansible_facts.services['systemd-networkd.service'].state
+          | default('stopped')) != 'running'
 
 - name: Stop dhcpcd after networkd owns the links
   ansible.builtin.systemd_service:

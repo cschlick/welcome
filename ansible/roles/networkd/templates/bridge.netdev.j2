@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+# Bridge device for a VM host: guests attach here and the enslaved NIC below
+# carries the traffic. The host's own address lives on this bridge, not the NIC.
+[NetDev]
+Name={{ networkd_bridge }}
+Kind=bridge

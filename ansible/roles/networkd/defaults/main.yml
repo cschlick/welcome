@@ -17,6 +17,25 @@ networkd_ipv6_privacy: "no"
 networkd_ipv6_ll_addr_gen_mode: "stable-privacy"
 networkd_dhcp_route_metric: 100
 
+# --- bridge mode (VM hosts) ----------------------------------------------
+# Empty (the default) installs the plain 10-ethernet.network above, matching
+# en* with DHCP. That is wrong on a VM host: the NIC there is a bridge PORT, and
+# a unit telling it to take its own DHCP lease pulls it out of the bridge.
+#
+# Set networkd_bridge to the bridge name and networkd_bridge_slaves to the NICs
+# enslaved to it, and the role installs a netdev plus per-port and bridge units
+# INSTEAD of the generic one — which it also removes, so there is no file left
+# to win a filename-ordering race:
+#
+#   networkd_bridge: br0
+#   networkd_bridge_slaves: [eno1]
+#
+# A slave that this host does not actually have is refused before anything is
+# written: a bridge whose only port does not exist has no uplink, which is a
+# lockout rather than a misconfiguration.
+networkd_bridge: ""
+networkd_bridge_slaves: []
+
 # --- transition away from ifupdown ---
 # Disable + mask networking.service and replace /etc/network/interfaces with a
 # loopback-only stub (the original is backed up to .pre-networkd). The interface

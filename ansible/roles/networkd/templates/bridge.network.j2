@@ -1,0 +1,17 @@
+# {{ ansible_managed }}
+# The bridge carries the host's address. Same DHCP and IPv6 policy as the plain
+# ethernet unit — the difference is only where the address lands.
+[Match]
+Name={{ networkd_bridge }}
+
+[Network]
+DHCP={{ networkd_dhcp }}
+IPv6AcceptRA={{ networkd_ipv6_accept_ra }}
+IPv6PrivacyExtensions={{ networkd_ipv6_privacy }}
+IPv6LinkLocalAddressGenerationMode={{ networkd_ipv6_ll_addr_gen_mode }}
+
+[DHCPv4]
+RouteMetric={{ networkd_dhcp_route_metric }}
+
+[DHCPv6]
+RouteMetric={{ networkd_dhcp_route_metric }}

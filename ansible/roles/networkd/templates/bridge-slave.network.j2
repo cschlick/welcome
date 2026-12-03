@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+# {{ item }} is a bridge port, so it gets no address of its own: no DHCP and no
+# link-local, or it would compete with {{ networkd_bridge }} for the link.
+#
+# The filename is 10-{{ item }}.network, which sorts before the 20- bridge unit.
+# networkd applies the FIRST matching .network in lexicographic filename order,
+# so a port's specific match must be evaluated before anything broader.
+[Match]
+Name={{ item }}
+
+[Network]
+Bridge={{ networkd_bridge }}
+DHCP=no
+LinkLocalAddressing=no

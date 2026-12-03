@@ -1,0 +1,63 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the bridge netdev
+      ansible.builtin.slurp:
+        src: /etc/systemd/network/10-br0.netdev
+      register: netdev
+
+    - name: Assert the bridge device is declared
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - "'Name=br0' in (netdev.content | b64decode)"
+          - "'Kind=bridge' in (netdev.content | b64decode)"
+
+    - name: Read the port unit
+      ansible.builtin.slurp:
+        src: /etc/systemd/network/10-eth0.network
+      register: port
+
+    - name: Assert the port is enslaved and takes no address of its own
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          The bridge port is not configured as a port. If it takes its own DHCP
+          lease it competes with the bridge for the link, which is the failure
+          this mode exists to prevent.
+        that:
+          - "'Name=eth0' in (port.content | b64decode)"
+          - "'Bridge=br0' in (port.content | b64decode)"
+          - "'DHCP=no' in (port.content | b64decode)"
+          - "'LinkLocalAddressing=no' in (port.content | b64decode)"
+
+    - name: Read the bridge unit
+      ansible.builtin.slurp:
+        src: /etc/systemd/network/20-br0.network
+      register: bridge
+
+    - name: Assert the host's address and IPv6 policy land on the bridge
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - "'Name=br0' in (bridge.content | b64decode)"
+          - "'DHCP=yes' in (bridge.content | b64decode)"
+          - "'IPv6PrivacyExtensions=no' in (bridge.content | b64decode)"
+          - "'RouteMetric=100' in (bridge.content | b64decode)"
+
+    - name: Stat the generic ethernet unit
+      ansible.builtin.stat:
+        path: /etc/systemd/network/10-ethernet.network
+      register: generic
+
+    - name: Assert the generic en* unit is NOT present
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          10-ethernet.network still exists alongside the bridge units. It
+          matches en* and asks for DHCP on the port, so whether it hijacks the
+          NIC out of the bridge comes down to which filename sorts first —
+          exactly the race this mode removes.
+        that: not generic.stat.exists

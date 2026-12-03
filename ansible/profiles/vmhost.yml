@@ -14,20 +14,25 @@
 #   ./bootstrap-remote.sh user@HOST --profile vmhost
 welcome_profile: vmhost
 
-# --- networking: the host's topology, not welcome's ----------------------
-# The networkd role installs /etc/systemd/network/10-ethernet.network with
-# `[Match] Name=en*` and plain DHCP. That is right for a single-NIC server and
-# wrong for a VM host, where the onboard NIC is a BRIDGE SLAVE. networkd applies
-# the first matching .network in lexicographic FILENAME order, so a file named
-# 10- can outrank the host's own bridge config and reconfigure the NIC as a
-# standalone DHCP interface — pulling it out of the bridge and taking every
-# guest's uplink, plus the address the host is reached on, with it.
+# --- networking -----------------------------------------------------------
+# The bridge IS managed, in the role's bridge mode. Its generic unit matches
+# en* and asks for DHCP, which on a VM host would pull the NIC out of the
+# bridge; bridge mode installs a netdev plus port and bridge units instead, and
+# removes that generic unit, so no file is left to win a filename-ordering race
+# against the port's own.
 #
-# Note this is not a question of which manager owns the link. A VM host may
-# already be running systemd-networkd; the role's generic unit is still the
-# wrong description of its topology. Check the filename ordering in
-# /etc/systemd/network before ever setting this true on a bridged host.
-networkd_manage: false
+# This replaces hand-written units. Delete any pre-existing .network for a port
+# whose filename differs from 10-<port>.network: networkd applies the FIRST
+# matching file in lexicographic order, so a leftover keeps winning silently.
+#
+# networkd_bridge_slaves is HARDWARE-SPECIFIC. The role refuses the run when a
+# named port is absent from the host, so a wrong name is a failed task rather
+# than a bridge with no uplink — but check it per machine. Guests attach to the
+# bridge, which is why it also appears in nftables_forward_interfaces below.
+networkd_manage: true
+networkd_bridge: br0
+networkd_bridge_slaves:
+  - eno1
 
 # The resolved role points /etc/resolv.conf at the stub and then RESTARTS
 # systemd-networkd to re-push link DNS. On a VM host that restart reconfigures
