@@ -5,9 +5,18 @@
   vars:
     nftables_extra_tcp_ports: [9100]   # prove templating of extra ports
     nftables_ssh_interfaces: [eth0, gw-home]
-  pre_tasks:
-    - name: Seed a third-party nftables table
-      ansible.builtin.command: nft add table inet molecule_preserve
-      changed_when: true
+    # The VM-host shape: guests forwarded over a bridge, plus an admin port that
+    # must NOT be reachable everywhere. br0 does not exist in this container,
+    # which is the point — the template uses iifname (a runtime string match),
+    # not iif (an index resolved at load time), so a rule for an interface that
+    # does not exist yet still loads.
+    nftables_forward_interfaces: [br0]
+    nftables_interface_tcp_ports:
+      - interfaces: [br0, wg-personal]
+        ports: [9090]
+        comment: cockpit
+    nftables_interface_udp_ports:
+      - interfaces: [br0]
+        ports: [69]
   roles:
     - role: nftables

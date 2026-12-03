@@ -2,6 +2,9 @@
 - name: Verify
   hosts: all
   become: true
+  # Test the shipped avoid list itself, not a copy of it.
+  vars_files:
+    - ../../defaults/main.yml
   tasks:
     # The behaviour that matters: a command run through the prefix, and its
     # children, carry the raised score.
@@ -29,6 +32,32 @@
         that:
           - "'-m 8,4 -s 50,25' in (oom_earlyoom_conf.content | b64decode)"
           - "'gnome-shell' in (oom_earlyoom_conf.content | b64decode)"
+
+    - name: Assert the avoid list protects VMs and libvirt
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          The earlyoom avoid list does not match a QEMU or libvirt process.
+          On a VM host the largest process is always a guest, so earlyoom would
+          kill a VM first under memory pressure.
+        that:
+          # The kernel caps a process name at 15 characters, so this is all
+          # earlyoom ever sees of qemu-system-x86_64 — spelling the full binary
+          # name in the regex would silently never match.
+          - "'qemu-system-x86' is match(oom_earlyoom_avoid)"
+          - "'virtqemud' is match(oom_earlyoom_avoid)"
+          - "'libvirtd' is match(oom_earlyoom_avoid)"
+
+    - name: Assert the avoid list does not protect ordinary jobs
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          The avoid list matches a name it should not. If it over-matches, the
+          runaway job this whole role exists to kill becomes unkillable.
+        that:
+          - "'phenix.python' is not match(oom_earlyoom_avoid)"
+          - "'node' is not match(oom_earlyoom_avoid)"
+          - "'python3' is not match(oom_earlyoom_avoid)"
 
     - name: Read earlyoom and systemd-oomd unit state
       ansible.builtin.command: systemctl is-enabled earlyoom.service systemd-oomd.service

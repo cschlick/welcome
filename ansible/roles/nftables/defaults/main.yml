@@ -16,3 +16,26 @@ nftables_extra_tcp_ports: []
 # arrive from an address the host never sent to, so conntrack does not class
 # them as established and the drop policy would otherwise take them.
 nftables_extra_udp_ports: []
+
+# Interface-scoped inbound ports — for a service that must NOT be reachable on
+# every interface. nftables_extra_tcp_ports above opens a port everywhere; this
+# opens it only where listed. Each entry takes `interfaces`, `ports` and an
+# optional `comment` that is rendered above the rule:
+#
+#   nftables_interface_tcp_ports:
+#     - interfaces: [wg-personal, br0]
+#       ports: [9090]
+#       comment: cockpit
+nftables_interface_tcp_ports: []
+nftables_interface_udp_ports: []
+
+# Interfaces whose FORWARDED traffic is accepted, in both directions, together
+# with the established/related rule that return traffic needs. Empty (the
+# headless default) leaves an empty forward chain under policy drop, which is
+# correct for a host that forwards nothing.
+#
+# A VM host bridging guests onto the LAN sets this to its bridge (["br0"]):
+# without it, guest traffic that reaches the forward hook is dropped. Note that
+# a drop here is final — it outranks an accept in libvirt's own table, because
+# nftables stops at the first drop whatever chain it happens in.
+nftables_forward_interfaces: []

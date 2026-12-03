@@ -36,7 +36,18 @@ oom_claude_score_adj: 1000
 oom_earlyoom_mem: "8,4"
 oom_earlyoom_swap: "50,25"
 # Never killed by earlyoom, whatever their score. Process names (comm), regex.
-oom_earlyoom_avoid: "(^|/)(gnome-shell|Xwayland|gnome-session-.*|gdm.*|systemd|sshd|dbus-.*)$"
+#
+# The qemu/libvirt entries matter on any host running VMs. earlyoom picks the
+# highest oom_score, which is dominated by resident memory, and on a VM host the
+# largest process is ALWAYS a guest — so without this, memory pressure from
+# anything at all takes down a VM first.
+#
+# Matched against the kernel's process name, which is capped at 15 characters:
+# "qemu-system-x86_64" is only ever seen as "qemu-system-x86", so spelling the
+# full binary name here would silently never match. Hence the prefix patterns.
+# virt[a-z]+d covers libvirt's modular daemons (virtqemud, virtnetworkd,
+# virtlogd, virtstoraged, ...); libvirtd is the monolithic one.
+oom_earlyoom_avoid: "(^|/)(gnome-shell|Xwayland|gnome-session-.*|gdm.*|systemd|sshd|dbus-.*|qemu.*|libvirtd|virt[a-z]+d)$"
 # How often earlyoom logs a memory report, seconds.
 oom_earlyoom_report_interval: 3600
 

@@ -313,6 +313,58 @@ back to native Wayland; the overrides are then removed.
 
 No profile removes packages: the `packages` role installs and never purges.
 
+## The VM host profile
+
+For a headless box running libvirt/QEMU guests, typically administered through
+Cockpit:
+
+```bash
+WELCOME_PROFILE=vmhost ./apply.sh -K
+```
+
+A VM host is headless, so unlike the desktop profile it keeps the module
+blacklist, group pruning, cups and mDNS management. What it gives up is
+welcome's opinion about networking, because the bridge and the guest traffic
+crossing it are the reason the machine exists:
+
+- **`networkd` and `resolved` are off.** The bridge is already brought up by
+  something else (dhcpcd, ifupdown, netplan). Migrating it to systemd-networkd
+  masks `networking.service` and drops the bridge — taking every guest's
+  connectivity and the SSH session applying the change with it.
+- **`mounts` is off.** A 2G RAM-backed `/tmp` with `/var/tmp` bound onto it is
+  memory taken from guests, and it counts against the same available-memory
+  figure earlyoom triggers on.
+
+Unlike the router profile, **nftables stays managed.** The firewall is expressed
+in role variables rather than ceded, so it is validated before being swapped in
+and it travels with the repository:
+
+```yaml
+nftables_forward_interfaces: [br0]        # guests bridged onto the LAN
+nftables_ssh_interfaces: [br0, wg-personal]
+nftables_interface_tcp_ports:
+  - interfaces: [wg-personal]
+    ports: [9090]
+    comment: cockpit
+```
+
+`nftables_forward_interfaces` is the one that matters most. With an empty
+forward chain the drop policy takes guest traffic, and an nftables drop is
+final — it outranks libvirt's own accept rules in libvirt's own table.
+
+`nftables_interface_tcp_ports` exists because `nftables_extra_tcp_ports` opens a
+port on *every* interface, including the guest-facing ones. Cockpit's admin UI
+should not be reachable from a VM. Note that the template always accepts SSH and
+everything else on `gw-*`, so the mesh reaches Cockpit with no entry here — and
+stays a way in if the interface list above is wrong.
+
+Two behaviours to know before switching a hand-written firewall over to the
+role: the role applies **no accept-side SSH rate limit** (crossing one falls
+through to the drop policy and impedes legitimate reconnects — fail2ban handles
+repeated failures instead), and it replaces only `table inet filter` rather than
+running `flush ruleset`, so tables owned by libvirt, Greasewood or a container
+runtime survive a reload.
+
 ## The router profile
 
 > **Router profile status:** This is an untested, unfinished stub. Do not use it

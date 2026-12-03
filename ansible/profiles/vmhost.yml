@@ -1,0 +1,62 @@
+---
+# Headless libvirt/QEMU VM host, managed by Cockpit.
+#
+# A VM host is headless, so it keeps the controls the desktop profile gives up:
+# the module blacklist, group pruning, cups and mDNS stay managed. What it does
+# NOT accept is welcome deciding its networking — a VM host's bridge, its guest
+# forwarding and its DNS are the reason the box exists.
+#
+# Unlike the router profile, this one still manages nftables. The firewall is
+# expressed in role vars below rather than ceded, so the ruleset is validated
+# before it is swapped in and it travels with the repository.
+#
+#   WELCOME_PROFILE=vmhost ./apply.sh -K
+#   ./bootstrap-remote.sh user@HOST --profile vmhost
+welcome_profile: vmhost
+
+# --- networking: owned by the host, not by welcome -----------------------
+# A VM host's bridge is configured by whatever already brings it up (dhcpcd,
+# ifupdown, netplan). The networkd role migrates the box onto systemd-networkd
+# and masks networking.service, which drops the bridge — and with it every
+# guest's connectivity and the SSH session applying the change.
+networkd_manage: false
+
+# The resolved role swaps /etc/resolv.conf and restarts systemd-networkd.
+# libvirt runs its own dnsmasq for the NAT network, and the host's resolver is
+# usually written by the same DHCP client that owns the bridge.
+resolved_manage: false
+
+# --- memory ---------------------------------------------------------------
+# /tmp as a 2G tmpfs with /var/tmp bound onto it is RAM taken away from guests,
+# and it counts against the same "available memory" figure earlyoom triggers on.
+# Re-enable per host once you know the box has the headroom.
+mounts_manage: false
+
+# --- firewall -------------------------------------------------------------
+# Guests bridged onto the LAN. Without this the forward chain's drop policy
+# takes their traffic — and an nftables drop is final, so libvirt's own accept
+# rules in its own table cannot rescue it.
+#
+# br0 is the convention across this fleet. Override in local.yml on a host whose
+# bridge is named differently; add virbr0 only if guests on libvirt's NAT
+# network need to reach beyond the host.
+nftables_forward_interfaces:
+  - br0
+
+# Cockpit's web UI. Deliberately NOT nftables_extra_tcp_ports, which would open
+# 9090 on every interface including the guest-facing ones: an admin UI should
+# not be reachable from a VM. Greasewood already reaches it through the blanket
+# `iifname "gw-*" accept` rule in the template, so the mesh needs no entry here.
+nftables_interface_tcp_ports:
+  - interfaces: [wg-personal]
+    ports: [9090]
+    comment: cockpit
+
+# SSH, limited to the bridge and the WireGuard tunnel. The template always
+# accepts SSH on gw-* as well, so the mesh stays a way in if this list is wrong.
+# NOTE: unlike a hand-written rule, the role applies no accept-side rate limit —
+# crossing one falls through to the drop policy and impedes legitimate
+# reconnects. fail2ban is what handles repeated failures.
+nftables_ssh_interfaces:
+  - br0
+  - wg-personal

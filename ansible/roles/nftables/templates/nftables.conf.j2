@@ -66,6 +66,19 @@ table inet filter {
         udp dport {{ port }} accept
 {% endfor %}
 
+{% for rule in nftables_interface_tcp_ports %}
+{% for interface in rule.interfaces %}
+        # {{ rule.comment | default('interface-scoped inbound TCP') }}
+        iifname "{{ interface }}" tcp dport { {{ rule.ports | join(', ') }} } ct state new accept
+{% endfor %}
+{% endfor %}
+{% for rule in nftables_interface_udp_ports %}
+{% for interface in rule.interfaces %}
+        # {{ rule.comment | default('interface-scoped inbound UDP') }}
+        iifname "{{ interface }}" udp dport { {{ rule.ports | join(', ') }} } accept
+{% endfor %}
+{% endfor %}
+
         # Log anything that reaches the end of the chain before the default
         # drop policy takes it. Rate-limited so a flood can't fill the journal;
         # view with: journalctl -k | grep 'nft-input-drop'
@@ -75,6 +88,18 @@ table inet filter {
 
     chain forward {
         type filter hook forward priority filter; policy drop;
+{% if nftables_forward_interfaces | length > 0 %}
+
+        # Return traffic for the forwarded flows below. Without this, only the
+        # first direction of a connection is accepted.
+        ct state established,related accept
+
+{% for interface in nftables_forward_interfaces %}
+        # Forwarded traffic to and from {{ interface }}.
+        iifname "{{ interface }}" accept
+        oifname "{{ interface }}" accept
+{% endfor %}
+{% endif %}
     }
 
     chain output {

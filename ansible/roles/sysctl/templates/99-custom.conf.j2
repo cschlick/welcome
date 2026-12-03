@@ -148,7 +148,14 @@ net.ipv6.conf.default.accept_source_route = 0
 # interface; this 99- file sorts after the provider's. VLAN names (containing
 # '.') are skipped — the dot collides with the key separator. send_redirects and
 # secure_redirects are IPv4-only, so they have no IPv6 counterpart.
-{% for ifn in ansible_interfaces | reject('equalto', 'lo') | reject('search', '[.]') | sort %}
+#
+# vnetN tap devices are skipped too. libvirt creates and destroys one per VM
+# NIC, so baking the live set into a static file rewrites this file on every
+# apply (the role never reports idempotent on a VM host) and leaves keys for
+# taps that no longer exist. net.ipv4.conf.default.* above already covers an
+# interface that appears later, which is exactly what a tap does.
+{% for ifn in ansible_interfaces | reject('equalto', 'lo') | reject('search', '[.]')
+                                | reject('match', 'vnet[0-9]+$') | sort %}
 net.ipv4.conf.{{ ifn }}.accept_redirects = 0
 net.ipv4.conf.{{ ifn }}.send_redirects = 0
 net.ipv4.conf.{{ ifn }}.secure_redirects = 0

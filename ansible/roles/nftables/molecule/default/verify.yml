@@ -26,6 +26,38 @@
           - "'nft-input-drop' in nftables_ruleset.stdout"
           - "'table inet molecule_preserve' in nftables_ruleset.stdout"
 
+    - name: Assert the forward chain accepts the configured bridge
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          The forward chain did not accept br0 in both directions. A VM host
+          relies on this; without it the drop policy takes guest traffic, and
+          an nftables drop outranks libvirt's own accept rules.
+        that:
+          - "'iifname \"br0\" accept' in nftables_ruleset.stdout"
+          - "'oifname \"br0\" accept' in nftables_ruleset.stdout"
+          # Return traffic for those forwarded flows.
+          - "'ct state established,related accept' in nftables_ruleset.stdout"
+
+    - name: Assert interface-scoped ports are scoped, not global
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          Port 9090 is not bound to its configured interfaces. If it rendered
+          unscoped, an admin UI is reachable from every interface including the
+          guest-facing ones — the whole reason this is not extra_tcp_ports.
+        that:
+          - "'iifname \"br0\" tcp dport 9090 ct state new accept' in nftables_ruleset.stdout"
+          - "'iifname \"wg-personal\" tcp dport 9090 ct state new accept' in nftables_ruleset.stdout"
+          - "'iifname \"br0\" udp dport 69 accept' in nftables_ruleset.stdout"
+          # ...and the unscoped form must NOT appear. A substring test cannot
+          # express this (the scoped rule contains the unscoped one), so compare
+          # whole trimmed lines.
+          - >-
+            nftables_ruleset.stdout_lines | map('trim')
+            | select('equalto', 'tcp dport 9090 ct state new accept')
+            | list | length == 0
+
     # nftables.service is a oneshot (RemainAfterExit=yes): it loads the ruleset
     # and exits, so service_facts reports it "stopped". ActiveState is the right
     # probe — it stays 'active' for a oneshot that remained up. Querying with no

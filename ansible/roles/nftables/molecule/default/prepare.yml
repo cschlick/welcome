@@ -1,0 +1,22 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # The role installs nftables itself, but the foreign table below has to
+    # exist BEFORE the role runs for the preservation check to mean anything,
+    # so install the tool here.
+    - name: Install nftables
+      ansible.builtin.apt:
+        name: nftables
+        state: present
+        update_cache: true
+
+    # Stands in for a table owned by something else — Greasewood, libvirt, a
+    # container runtime. The template's `destroy table inet filter` must leave
+    # it alone where a global `flush ruleset` would erase it. This belongs in
+    # prepare, not converge's pre_tasks: a changed task inside converge is
+    # replayed by the idempotence check and reported as non-idempotent.
+    - name: Seed a third-party nftables table
+      ansible.builtin.command: nft add table inet molecule_preserve
+      changed_when: true

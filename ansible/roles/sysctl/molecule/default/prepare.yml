@@ -1,0 +1,12 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # Stands in for a libvirt tap device. The role must leave it out of the
+    # rendered per-interface block: taps come and go with each VM NIC, so
+    # pinning them into a static file rewrites it on every apply and leaves
+    # keys behind for interfaces that no longer exist.
+    - name: Create a dummy interface named like a libvirt tap
+      ansible.builtin.command: ip link add vnet99 type dummy
+      changed_when: true
