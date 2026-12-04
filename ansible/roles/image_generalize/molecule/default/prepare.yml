@@ -15,6 +15,24 @@
         dest: /root/.bash_history
         mode: "0600"
 
+    # Deterministic targets for the two cleanup commands that CAN be checked.
+    # A stale log at the top level and one in a subdirectory, so the recursive
+    # `find /var/log -type f` is exercised rather than just the top level.
+    - name: Stage a stale log directory
+      ansible.builtin.file:
+        path: /var/log/molecule-stale.d
+        state: directory
+        mode: "0755"
+
+    - name: Stage stale log files
+      ansible.builtin.copy:
+        content: "stale log content that must not survive the snapshot\n"
+        dest: "{{ item }}"
+        mode: "0644"
+      loop:
+        - /var/log/molecule-stale.log
+        - /var/log/molecule-stale.d/nested.log
+
     # ssh-keygen lives in openssh-client, which a minimal image does not have.
     - name: Install openssh so host keys can be generated
       ansible.builtin.apt:
@@ -25,3 +43,13 @@
     - name: Ensure at least one SSH host key exists to remove
       ansible.builtin.command: ssh-keygen -A
       changed_when: false
+
+    # MUST be the last task here. Debian's docker images ship
+    # /etc/apt/apt.conf.d/docker-clean, which wipes the archive cache after
+    # every apt run — planting this before the install above left nothing for
+    # `apt-get clean` to remove, and the verify assertion passed vacuously.
+    - name: Stage a cached package for apt-get clean to remove
+      ansible.builtin.copy:
+        content: "not a real package\n"
+        dest: /var/cache/apt/archives/molecule-stale.deb
+        mode: "0644"

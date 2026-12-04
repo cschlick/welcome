@@ -119,7 +119,10 @@ jobs:
 
       # Runs the full sequence: syntax, create, converge, idempotence, verify,
       # destroy. The idempotence step is the valuable one — it catches a task
-      # that reports changed on every run.
+      # that reports changed on every run. A scenario may drop it by setting
+      # scenario.test_sequence in its own molecule.yml, which image_generalize
+      # does because sealing an image is non-idempotent by design; such a
+      # scenario has to assert the role's effects in verify.yml instead.
       - name: molecule test
         working-directory: ansible/roles/${{ matrix.role }}
         env:

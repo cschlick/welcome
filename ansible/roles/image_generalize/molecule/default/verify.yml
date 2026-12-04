@@ -22,6 +22,19 @@
         - /root/.bash_history
       register: image_leftovers
 
+    # The scenario drops molecule's idempotence step (see molecule.yml), so the
+    # non-idempotent cleanup COMMANDS are covered here by their effects. The
+    # journal vacuum is deliberately not asserted: `journalctl --disk-usage` is
+    # never zero and journald keeps writing, so any threshold would be flaky.
+    - name: Stat the staged cleanup targets
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /var/log/molecule-stale.log
+        - /var/log/molecule-stale.d/nested.log
+        - /var/cache/apt/archives/molecule-stale.deb
+      register: image_cleaned
+
     - name: Assert the box was generalized
       ansible.builtin.assert:
         quiet: true
@@ -30,3 +43,11 @@
           - (image_machineid.content | b64decode) | trim == ''
           - not image_leftovers.results[0].stat.exists
           - not image_leftovers.results[1].stat.exists
+          # Logs are truncated, NOT deleted — a removed /var/log/wtmp or
+          # /var/log/btmp breaks the services that expect to append to them.
+          - image_cleaned.results[0].stat.exists
+          - image_cleaned.results[0].stat.size == 0
+          - image_cleaned.results[1].stat.exists
+          - image_cleaned.results[1].stat.size == 0
+          # apt-get clean removes cached archives outright.
+          - not image_cleaned.results[2].stat.exists

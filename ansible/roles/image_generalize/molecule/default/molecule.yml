@@ -25,3 +25,23 @@ provisioner:
     ANSIBLE_ROLES_PATH: "${MOLECULE_PROJECT_DIRECTORY}/.."
 verifier:
   name: ansible
+# The default sequence minus `idempotence`. This role is a one-shot image
+# sealer: `cloud-init clean`, `apt-get clean`, `journalctl --rotate` and
+# truncating /var/log all do real work on every run, and `journalctl --rotate`
+# cannot be made conditional at all — rotating always produces a new archive.
+# Reporting "ok" for them would be a lie about what the role did, so the role
+# is honestly non-idempotent and the test asserts its EFFECTS instead (see
+# verify.yml). Cost of dropping this step: a future regression that makes one
+# of the declarative tasks churn will not be caught here.
+scenario:
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - cleanup
+    - destroy
