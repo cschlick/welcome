@@ -356,11 +356,23 @@ Two things the role refuses rather than half-does: a bridge with an empty
 produce a bridge with no uplink, which is a lockout rather than a
 misconfiguration, so they fail before anything is written.
 
-When adopting this on a host that already had hand-written units, delete any
-`.network` for a port whose filename is not `10-<port>.network` — a leftover
-that sorts earlier keeps winning silently. The first apply after adopting it
-does restart `systemd-networkd`, so pair it with a reboot window; later applies
-skip the restart unless a unit actually changed.
+When adopting this on a host that already had hand-written units, the role
+lists every `.network` it did not write, because a leftover that sorts earlier
+keeps winning silently and the managed unit then has no effect. Remove the ones
+that match a managed port — but **remove them in the same run that writes the
+replacement, never before it**. Deleting a port's unit while nothing else
+matches that port leaves the bridge with no uplink.
+
+Every managed unit is written with `backup: true`, so a bad change leaves a
+timestamped copy beside it on the host and can be restored without a rescue
+image. (The backups end in `~`, so networkd ignores them.)
+
+The first apply after adopting this does restart `systemd-networkd`, so pair it
+with a reboot window; later applies skip the restart unless a unit actually
+changed. On a host whose console is unreadable — a VM host with GPU
+passthrough, for instance — apply with `-e networkd_apply=false` so the units
+are only staged, then reboot while you are at the machine. SSH coming back is
+the only signal you will get.
 
 Unlike the router profile, **nftables stays managed.** The firewall is expressed
 in role variables rather than ceded, so it is validated before being swapped in

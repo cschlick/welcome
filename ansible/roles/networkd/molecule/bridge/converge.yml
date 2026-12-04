@@ -11,3 +11,23 @@
     networkd_bridge_slaves: [eth0]
   roles:
     - role: networkd
+  post_tasks:
+    # Same play as the role, so its facts are still in scope.
+    - name: The stale unit must have been reported as unmanaged
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          05-stale.network was not reported. It matches the same port as the
+          managed unit and sorts earlier, so it wins silently — the exact
+          situation this check exists to make visible.
+        that: "'05-stale.network' in networkd_unmanaged_units"
+
+    - name: The role's own units must not be reported as unmanaged
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          The role flagged a unit it wrote itself, so the warning would fire on
+          every run and be ignored.
+        that:
+          - "'10-eth0.network' not in networkd_unmanaged_units"
+          - "'20-br0.network' not in networkd_unmanaged_units"

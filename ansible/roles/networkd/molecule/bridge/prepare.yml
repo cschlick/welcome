@@ -34,3 +34,27 @@
         owner: root
         group: root
         mode: "0644"
+
+    # A leftover hand-written unit that matches the same port and sorts BEFORE
+    # the managed 10-eth0.network. This is the real incident it stands for: a
+    # stale file silently outranking the managed one, with nothing to show it.
+    - name: Ensure the networkd directory exists
+      ansible.builtin.file:
+        path: /etc/systemd/network
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Seed a stale .network unit that sorts earlier
+      ansible.builtin.copy:
+        dest: /etc/systemd/network/05-stale.network
+        content: |
+          [Match]
+          Name=eth0
+
+          [Network]
+          Bridge=br0
+        owner: root
+        group: root
+        mode: "0644"

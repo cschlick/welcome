@@ -60,6 +60,7 @@
     owner: root
     group: root
     mode: "0644"
+    backup: true
   when: networkd_bridge | length == 0
   register: networkd_unit_ethernet
 
@@ -80,6 +81,7 @@
     owner: root
     group: root
     mode: "0644"
+    backup: true
   when: networkd_bridge | length > 0
   register: networkd_unit_netdev
 
@@ -90,6 +92,7 @@
     owner: root
     group: root
     mode: "0644"
+    backup: true
   loop: "{{ networkd_bridge_slaves }}"
   when: networkd_bridge | length > 0
   register: networkd_unit_ports
@@ -101,8 +104,40 @@
     owner: root
     group: root
     mode: "0644"
+    backup: true
   when: networkd_bridge | length > 0
   register: networkd_unit_bridge
+
+# networkd applies the FIRST matching .network in lexicographic filename order,
+# so a leftover unit that sorts earlier silently outranks the managed one and
+# the role's file has no effect. That is invisible without looking, so name
+# every unit here that this role did not write.
+- name: Find .network units already on the host
+  ansible.builtin.find:
+    paths: /etc/systemd/network
+    patterns: "*.network"
+  register: networkd_existing_units
+  when: networkd_bridge | length > 0
+
+- name: Work out which .network units this role does not manage
+  ansible.builtin.set_fact:
+    networkd_unmanaged_units: >-
+      {{ (networkd_existing_units.files | default([]) | map(attribute='path')
+          | map('basename') | list)
+         | difference(['20-' ~ networkd_bridge ~ '.network']
+                      + networkd_bridge_slaves | map('regex_replace', '^(.*)$', '10-\1.network') | list)
+         | sort }}
+  when: networkd_bridge | length > 0
+
+- name: Warn about .network units this role does not manage
+  ansible.builtin.debug:
+    msg: >-
+      {{ item }} is not managed by this role. networkd applies the first
+      matching .network in lexicographic filename order, so if it matches a
+      bridge port it can outrank the managed unit and win silently. Remove it,
+      or satisfy yourself that it matches something else.
+  loop: "{{ networkd_unmanaged_units | default([]) }}"
+  when: networkd_bridge | length > 0
 
 - name: Enable systemd-networkd (started during cutover / on next boot)
   ansible.builtin.service:
