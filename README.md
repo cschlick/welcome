@@ -273,6 +273,73 @@ already a valid target for it without this, since the `packages` role installs
 `screen`. Pin `ssh_workspace_ref` to a tag or commit to stop tracking upstream
 `main`, or set `ssh_workspace_manage=false` to skip it.
 
+## Applying to a fleet over SSH
+
+`fleet.sh` applies the playbook to many hosts in one run, giving each host its
+own profile, with **one vault password prompt** for the whole run.
+
+Copy `fleet.conf.example` to `fleet.conf` (git-ignored — it names your hosts and
+this repository is public) or to `~/.config/welcome/fleet.conf`:
+
+```
+silver              vmhost
+panda               desktop
+gw1                 router    ansible_port=2222
+deploy@192.0.2.10   host
+```
+
+Then:
+
+```bash
+./fleet.sh list
+```
+
+```bash
+./fleet.sh check
+```
+
+```bash
+./fleet.sh apply --limit silver
+```
+
+`fleet.sh` prints which inventory source it chose and the full host->profile
+table before doing anything, so a mistake in the file shows up before any
+change is made. The config file is parsed and validated first: an unknown
+profile, a duplicate host or a malformed line exits non-zero **before** the
+vault password is even asked for.
+
+### How one run covers several profiles
+
+`apply.sh` selects a profile with `-e @profiles/<name>.yml`. An extra-var is
+global to a run, so that mechanism can only ever express **one** profile — which
+is why applying to a mixed fleet used to mean one run (and one password prompt)
+per host.
+
+`fleet.sh` instead generates a throwaway inventory in which each profile is a
+**group** whose `group_vars` file *is* that profile, so every host picks up its
+own profile's variables while a single `ansible-playbook` invocation covers them
+all. One invocation is what makes one prompt possible: the password is typed
+into Ansible's own prompt and never written to disk. `--limit profile_vmhost`
+targets one profile's group; `--limit silver` targets one host.
+
+Per-host overrides in the config file are restricted to `ansible_*` connection
+settings. Role variables belong in a profile or in `ansible/local.yml`, where
+`check` will show them, not buried in a host list.
+
+### First runs do not belong here
+
+A host's first run writes its firewall and network units for the first time, so
+it belongs on the console or behind `bootstrap-remote.sh`. Add a host to
+`fleet.conf` once it is already hardened.
+
+Re-application over SSH is much safer but **not risk-free**: the `networkd` role
+restarts `systemd-networkd` when a unit changes, which can drop the very link
+the run arrives over. `nftables` replaces its table in a single transaction and
+established connections survive it, and the `ssh` role reloads rather than
+restarts, so existing sessions are kept. For anything touching networkd, the
+SSH port, or a bridge, prefer `bootstrap-remote.sh`, which detaches the run so a
+dead session cannot kill it half-done.
+
 ## Post-quantum SSH
 
 Every profile enforces post-quantum key exchange in **both** directions, with

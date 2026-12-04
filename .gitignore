@@ -7,3 +7,7 @@ ansible/local.yml
 # Vault passwords decrypt committed vaults and must never enter Git.
 .vault_pass
 vault-password
+
+# The fleet host list names real hosts; this repository is public.
+# fleet.conf.example ships instead.
+fleet.conf

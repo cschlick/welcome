@@ -1,0 +1,28 @@
+# fleet.conf — which hosts fleet.sh manages, and the profile each one gets.
+#
+# Copy to ./fleet.conf (git-ignored) or to
+# ~/.config/welcome/fleet.conf, then edit. fleet.sh picks it up automatically
+# and prints the host->profile table before it does anything.
+#
+# This file is NOT committed: it names your hosts, and this repository is
+# public. fleet.conf.example is the only version that ships.
+#
+# Format, one host per line:
+#   <ssh-target>  <profile>  [ansible_<key>=<value> ...]
+#
+#   <ssh-target>  hostname, IP, or user@hostname. Resolved by SSH, so a name
+#                 from ~/.ssh/config works.
+#   <profile>     a basename from ansible/profiles/*.yml, or "host" for the
+#                 default headless hardening (which has no profile file).
+#   overrides     optional, and limited to ansible_* connection settings.
+#                 Role variables belong in a profile or in ansible/local.yml,
+#                 not hidden in a host list.
+#
+# A host's FIRST run belongs on the console or via bootstrap-remote.sh, not
+# here: it writes the firewall and network units for the first time. Add a host
+# to this file once it is already hardened.
+
+# silver              vmhost
+# panda               desktop
+# gw1                 router    ansible_port=2222
+# deploy@192.0.2.10   host
