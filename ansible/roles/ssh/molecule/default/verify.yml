@@ -46,16 +46,56 @@
           {{ ssh_sshd_t.stdout_lines | select('match', '^kexalgorithms ')
              | first | regex_replace('^kexalgorithms ', '') | split(',') }}
 
-    - name: Assert post-quantum key exchange is offered first
+    - name: Assert the SERVER offers post-quantum key exchange and nothing else
       ansible.builtin.assert:
         quiet: true
-        fail_msg: "effective kex list is {{ ssh_kex | join(',') }}"
+        fail_msg: "effective sshd kex list is {{ ssh_kex | join(',') }}"
         that:
           - ssh_kex[0] == 'mlkem768x25519-sha256'
           - "'sntrup761x25519-sha512' in ssh_kex"
-          # Classical fallback kept, NIST curves gone.
-          - "'curve25519-sha256' in ssh_kex"
-          - ssh_kex | select('match', 'ecdh-sha2-nistp') | list | length == 0
+          # No classical fallback: every offered algorithm must be a PQ hybrid.
+          # Asserted as "nothing outside the PQ set" rather than by listing the
+          # ones to exclude, so a newly-added classical algorithm cannot slip
+          # past a negative list that forgot to name it.
+          - ssh_kex | reject('match', '^(mlkem|sntrup)') | list | length == 0
+          - "'curve25519-sha256' not in ssh_kex"
+          - "'curve25519-sha256@libssh.org' not in ssh_kex"
+
+    # Client side: outbound ssh from this host must be PQ-only too. `ssh -G`
+    # prints the effective client config the same way `sshd -T` does for the
+    # server, so the drop-in is checked by effect, not by reading the file back.
+    - name: Read the effective ssh client config
+      ansible.builtin.command: ssh -G example.com
+      register: ssh_client_g
+      changed_when: false
+
+    - name: Extract the effective client kex list
+      ansible.builtin.set_fact:
+        ssh_client_kex: >-
+          {{ ssh_client_g.stdout_lines | select('match', '^kexalgorithms ')
+             | first | regex_replace('^kexalgorithms ', '') | split(',') }}
+
+    - name: Assert the CLIENT offers post-quantum key exchange and nothing else
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: "effective client kex list is {{ ssh_client_kex | join(',') }}"
+        that:
+          - ssh_client_kex[0] == 'mlkem768x25519-sha256'
+          - ssh_client_kex | reject('match', '^(mlkem|sntrup)') | list | length == 0
+          - "'curve25519-sha256' not in ssh_client_kex"
+
+    - name: Stat the client drop-in
+      ansible.builtin.stat:
+        path: /etc/ssh/ssh_config.d/10-welcome-hardening.conf
+      register: ssh_client_dropin
+
+    - name: Assert the client drop-in is root-owned and not group-writable
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - ssh_client_dropin.stat.exists
+          - ssh_client_dropin.stat.mode == '0644'
+          - ssh_client_dropin.stat.pw_name == 'root'
 
     - name: Stat the main sshd_config
       ansible.builtin.stat:

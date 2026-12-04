@@ -273,6 +273,90 @@ already a valid target for it without this, since the `packages` role installs
 `screen`. Pin `ssh_workspace_ref` to a tag or commit to stop tracking upstream
 `main`, or set `ssh_workspace_manage=false` to skip it.
 
+## Post-quantum SSH
+
+Every profile enforces post-quantum key exchange in **both** directions, with
+no classical fallback. The `ssh` role writes the server config and a
+system-wide client drop-in at `/etc/ssh/ssh_config.d/10-welcome-hardening.conf`,
+so this applies to inbound *and* outbound ssh on every managed host.
+
+The offered algorithms are hybrids, strongest first:
+
+| Algorithm | Construction | OpenSSH |
+| --- | --- | --- |
+| `mlkem768x25519-sha256` | FIPS 203 ML-KEM-768 + X25519 | >= 9.9 |
+| `sntrup761x25519-sha512` | NTRU Prime + X25519 | >= 10.0 spelling |
+| `sntrup761x25519-sha512@openssh.com` | same algorithm | >= 8.5 spelling |
+
+Being hybrids, these are never weaker than the classical curve25519 they
+replace: an attacker needs both a quantum break of the PQ half and a classical
+break of X25519.
+
+**There is deliberately no classical fallback.** A peer that cannot do PQ gets
+`no matching key exchange method found`. An offered fallback is what a
+downgrade attack reaches for, and it also hides which sessions were never
+PQ-protected.
+
+### What this breaks
+
+A managed host **cannot ssh to any server older than OpenSSH 8.5** — Debian 11
+and earlier, older network appliances, some hosted git forges. That is the
+intended fail-closed behaviour, but it is a real operational change. Opt a host
+out with `ssh_client_manage: false` (client only; the server stays PQ-only), or
+add a classical algorithm to `ssh_kex_algorithms` if you accept the trade-off.
+
+Clients needing to reach a managed host need OpenSSH >= 8.5. Notably,
+**paramiko has no PQ key exchange at all**, so paramiko-based tools cannot
+connect; Ansible's default `ssh` connection uses the OpenSSH binary and is
+fine.
+
+### Scope
+
+This protects the **session key** against an adversary recording traffic now to
+decrypt it after building a quantum computer. **Authentication is still
+classical** — OpenSSH has no post-quantum signature algorithm, so host keys and
+user keys remain Ed25519/RSA. Ciphers and MACs are symmetric and already
+quantum-resistant at these sizes. Anyone claiming fully post-quantum SSH today
+is overselling it.
+
+The role never names an algorithm blindly: it runs `ssh -Q kex` on the host,
+intersects that with `ssh_kex_algorithms`, and **fails the run** if the
+intersection is empty, rather than writing a config with no PQ algorithm. This
+also sidesteps the two spellings of sntrup761 — naming one that a given
+OpenSSH lacks makes `sshd` refuse to start.
+
+### Verifying
+
+On a managed host:
+
+```bash
+sshd -T | grep -i '^kexalgorithms'    # server
+```
+
+```bash
+ssh -G example.com | grep -i '^kexalgorithms'    # client
+```
+
+To confirm a live session actually negotiated PQ:
+
+```bash
+ssh -v user@host true 2>&1 | grep 'kex: algorithm'
+```
+
+### macOS clients
+
+macOS ships `/etc/ssh/crypto.conf -> crypto/apple.conf`, which sets
+`KexAlgorithms ^ecdh-sha2-nistp256` — the `^` **prepends** NIST P-256, so an
+unmodified Mac *prefers* classical even though it supports PQ. It still
+connects to these hosts (PQ is all that is offered), but its other outbound
+connections are classical by preference. To prefer PQ from a Mac, put this in
+`~/.ssh/config`, which is parsed before any system file:
+
+```
+Host *
+    KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+```
+
 ## The desktop profile
 
 The default `host` profile assumes nobody is sitting at the console: it

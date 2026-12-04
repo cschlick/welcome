@@ -1,0 +1,29 @@
+{{ ansible_managed | comment }}
+# System-wide ssh CLIENT defaults (role: ssh).
+#
+# /etc/ssh/ssh_config includes this directory BEFORE its own `Host *` block,
+# and ssh takes the FIRST obtained value for each option, so settings here win
+# over the distro defaults further down that file.
+#
+# LIMIT, stated plainly: a user's own ~/.ssh/config is parsed before ANY
+# system file, so a user who sets KexAlgorithms there overrides this. This is a
+# strong default for every account on the host, not an unbypassable policy.
+# There is no sshd-style "deny the client" mechanism for outbound ssh.
+#
+# No reload is needed: ssh reads its config on every invocation.
+
+Host *
+    # Post-quantum hybrids only, matching the server side of this role. A
+    # server that cannot do PQ fails to connect rather than quietly
+    # negotiating a classical key. This host therefore cannot ssh to servers
+    # older than OpenSSH 8.5 -- intended, but see ssh_client_manage.
+    KexAlgorithms {{ ssh_kex_effective | join(',') }}
+
+    # Mirror the server side: no NIST ECDSA in host-key or pubkey negotiation.
+    # sk-* (FIDO2) variants are kept.
+    HostKeyAlgorithms -ecdsa-sha2-nistp*
+    PubkeyAcceptedAlgorithms -ecdsa-sha2-nistp*
+
+    # Ciphers and MACs are deliberately NOT narrowed here. They are symmetric
+    # and already quantum-resistant at these sizes, so restricting them buys no
+    # PQ benefit while adding breakage against otherwise-fine servers.

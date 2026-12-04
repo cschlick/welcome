@@ -46,30 +46,23 @@ DebianBanner no
 
 # Strong algorithms only; drop NIST curves (- prefix removes from the default set)
 #
-# Key exchange is specified as a REMOVAL, not an exhaustive list, and that is
-# deliberate. Debian 13 ships OpenSSH 10.0, whose default kex list already
-# leads with the post-quantum hybrids, so removing the NIST curves leaves
-# exactly (verified with `sshd -T` on debian:13, in this order):
+# Key exchange is post-quantum ONLY -- no classical fallback. The list comes
+# from ssh_kex_algorithms intersected with what this host's OpenSSH actually
+# supports (see the role's tasks), so it can never name an algorithm that would
+# make sshd refuse to start. On Debian 13 / OpenSSH 10.0 it resolves to all
+# three names below.
 #
-#   mlkem768x25519-sha256            <- post-quantum hybrid, ML-KEM-768 + X25519
-#   sntrup761x25519-sha512           <- post-quantum hybrid, NTRU Prime + X25519
-#   sntrup761x25519-sha512@openssh.com
-#   curve25519-sha256                <- classical fallback
-#   curve25519-sha256@libssh.org
+# A client that cannot do a PQ hybrid now FAILS to connect, with
+# "no matching key exchange method found". That is deliberate: an offered
+# classical fallback is what a downgrade attack reaches for, and it is also
+# what hides the fact that a given session was never PQ-protected.
 #
-# An exhaustive list here previously pinned kex to curve25519 only, which
-# silently REMOVED both post-quantum hybrids and left key exchange classical.
-# Writing it as a removal keeps the hybrids, cannot fail on an OpenSSH that
-# lacks an algorithm the list names (an unknown name in an explicit list makes
-# sshd refuse to start), and picks up future PQ algorithms as OpenSSH adds
-# them. The ordering is OpenSSH's, so the strongest is negotiated first.
-#
-# Scope: this protects the SESSION KEY against a future quantum adversary
-# recording traffic now and decrypting it later. AUTHENTICATION is still
-# classical — OpenSSH has no post-quantum signature algorithm, so host and
-# user keys remain Ed25519/RSA. Both ends must support a hybrid for it to be
-# negotiated; a Debian 13 client does by default.
-KexAlgorithms -ecdh-sha2-nistp*
+# Scope: this protects the SESSION KEY against a quantum adversary recording
+# traffic now to decrypt later. AUTHENTICATION is still classical -- OpenSSH
+# has no post-quantum signature algorithm, so host and user keys remain
+# Ed25519/RSA. Ciphers and MACs below are symmetric and already
+# quantum-resistant at these sizes; they need no PQ equivalent.
+KexAlgorithms {{ ssh_kex_effective | join(',') }}
 Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
 MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
 PubkeyAcceptedAlgorithms -ecdsa-sha2-nistp*

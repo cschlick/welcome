@@ -7,6 +7,34 @@ ssh_permit_root_login: "no"
 ssh_password_authentication: "{{ 'no' if ssh_authorized_keys | length > 0 else 'yes' }}"
 ssh_allow_users: []                  # e.g. ["deploy"]; empty -> no AllowUsers line
 ssh_required_rsa_size: 3072
+
+# Key exchange: post-quantum hybrids ONLY, with no classical fallback. A peer
+# that cannot do PQ fails to connect rather than silently negotiating a
+# classical key, which is the whole point -- a classical fallback is one
+# downgrade away from no post-quantum protection at all.
+#
+# These are HYBRIDS (ML-KEM-768 + X25519, NTRU Prime + X25519): breaking one
+# needs both a quantum attack on the PQ half and a classical break of X25519,
+# so this is strictly stronger than curve25519 alone, never weaker.
+#
+# The list is intersected at run time with what the host's OpenSSH actually
+# supports, so naming an algorithm a given OpenSSH lacks is harmless. The
+# unsuffixed sntrup761x25519-sha512 is OpenSSH >= 10.0; the @openssh.com alias
+# is the >= 8.5 spelling of the same thing. If the intersection is EMPTY the
+# run fails loudly -- that is "PQ or fail", not a silent downgrade.
+ssh_kex_algorithms:
+  - mlkem768x25519-sha256               # FIPS 203 ML-KEM-768 + X25519
+  - sntrup761x25519-sha512              # OpenSSH >= 10.0 spelling
+  - sntrup761x25519-sha512@openssh.com  # OpenSSH >= 8.5 spelling
+
+# Also write a system-wide ssh CLIENT config, so outbound ssh FROM this host is
+# post-quantum-only too, not just inbound. Applies to every profile.
+#
+# Consequence worth knowing: this host then cannot ssh to any server older than
+# OpenSSH 8.5 (Debian 11 and earlier, older network appliances, some hosted git
+# forges). That is the intended behaviour -- fail instead of downgrade -- but it
+# is a real operational change. Set false to leave the client at distro defaults.
+ssh_client_manage: true
 ssh_drop_ecdsa_hostkey: true
 ssh_disable_cloudinit_pwauth: true   # when passwords are off, set cloud-init ssh_pwauth: false
 

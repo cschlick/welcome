@@ -5,6 +5,41 @@
     state: present
     update_cache: true
 
+# "Post-quantum or fail" needs to be enforced against what this OpenSSH can
+# actually do, not against what the var list names. Asking the binary also
+# solves the spelling problem: sntrup761x25519-sha512 is the OpenSSH >= 10.0
+# name and sntrup761x25519-sha512@openssh.com the >= 8.5 name for the same
+# algorithm, and naming one that does not exist makes sshd REFUSE TO START.
+# check_mode: false so --check still gets a real answer instead of an empty
+# string, which would otherwise fail the assert below on every dry run.
+- name: Ask OpenSSH which key exchange algorithms this host supports
+  ansible.builtin.command: ssh -Q kex
+  changed_when: false
+  check_mode: false
+  register: ssh_supported_kex
+
+# select(..., 'in', ...) and NOT the intersect filter: intersect uses set
+# semantics and returns an arbitrary order, which silently put sntrup761 ahead
+# of mlkem768. Kex order IS the preference order, so it has to follow
+# ssh_kex_algorithms as written.
+- name: Keep only the post-quantum algorithms this OpenSSH actually has
+  ansible.builtin.set_fact:
+    ssh_kex_effective: >-
+      {{ ssh_kex_algorithms | select('in', ssh_supported_kex.stdout_lines) | list }}
+
+- name: Fail when this host has no post-quantum key exchange
+  ansible.builtin.assert:
+    quiet: true
+    that: ssh_kex_effective | length > 0
+    fail_msg: >-
+      None of ssh_kex_algorithms ({{ ssh_kex_algorithms | join(', ') }}) is
+      supported by the OpenSSH on this host, which offers:
+      {{ ssh_supported_kex.stdout_lines | join(', ') }}. Post-quantum key
+      exchange needs OpenSSH >= 8.5 (sntrup761) or >= 9.9 (mlkem768); Debian 13
+      ships 10.0. Refusing to write a config with no PQ algorithm rather than
+      falling back to a classical one. Upgrade OpenSSH, or add a classical
+      algorithm to ssh_kex_algorithms if you accept that trade-off.
+
 - name: Generate any missing host keys
   ansible.builtin.command: ssh-keygen -A
   args:
@@ -69,6 +104,19 @@
     mode: "0644"
     validate: "/usr/sbin/sshd -t -f %s"
   notify: Reload ssh
+
+# Outbound ssh from this host, so PQ is enforced in both directions. Validated
+# with `ssh -G`, which exits non-zero on a bad algorithm name, before the file
+# is swapped in -- same guard as sshd -t on the server config.
+- name: Deploy the system-wide ssh client config (validated before swap)
+  ansible.builtin.template:
+    src: ssh_config.j2
+    dest: /etc/ssh/ssh_config.d/10-welcome-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "/usr/bin/ssh -G -F %s example.com"
+  when: ssh_client_manage
 
 - name: Check for cloud-init
   ansible.builtin.stat:
