@@ -21,6 +21,11 @@
 # A host's FIRST run belongs on the console or via bootstrap-remote.sh, not
 # here: it writes the firewall and network units for the first time. Add a host
 # to this file once it is already hardened.
+#
+# fleet.sh also holds back the two roles that restart systemd-networkd and so
+# could drop the link it arrives over: networkd is skipped, and resolved runs
+# with resolved_apply=false. Networking is console work; `fleet.sh --help`
+# explains both, and --with-network opts back in.
 
 # silver              vmhost
 # panda               desktop

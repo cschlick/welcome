@@ -12,6 +12,12 @@
 # source it chose and the host->profile table before doing anything. Force a
 # source with --conf FILE or --vultr.
 #
+# Global options, BEFORE the command:
+#   --conf FILE      use this static host list
+#   --vultr          use the dynamic Vultr inventory instead
+#   --with-network   do NOT hold back the networkd/resolved roles (see THE
+#                    NETWORK ROLES ARE HELD BACK, below)
+#
 # Static config file, first found of:
 #   --conf FILE
 #   $WELCOME_FLEET_CONF
@@ -53,13 +59,29 @@
 #   ./fleet.sh rotate-keys --limit silver                             # 1. add new key, test
 #   ./fleet.sh rotate-keys -e ssh_authorized_keys_exclusive=true      # 2. drop the old key
 #
-# Safety: a host's FIRST run belongs on the console or via bootstrap-remote.sh,
+# THE NETWORK ROLES ARE HELD BACK. networkd and resolved are the only two roles
+# that restart systemd-networkd, which can drop the very link this run arrives
+# over:
+#   networkd  restarts it when a unit changed — on a VM host that reconfigures
+#             the bridge every guest crosses. SKIPPED outright, so nothing is
+#             written and nothing is deferred to the next boot.
+#   resolved  restarts it UNCONDITIONALLY, so with the default profile EVERY
+#             apply would bounce the link, change or no change. Run with
+#             resolved_apply=false, which gates the resolv.conf swap and that
+#             restart while still converging its LLMNR/mDNS hardening.
+# This applies to `check` too, so the dry run predicts what `apply` does.
+# Converge networking from the console or with bootstrap-remote.sh, which
+# detaches so a dead session cannot kill the run half-done. `--with-network`
+# removes both guards if you accept the risk (over a path that does not cross
+# the link being reconfigured — the mesh, or a serial/virsh console).
+#
+# The other restart-shaped roles are safe over SSH: nftables REPLACES its table
+# in one transaction, so established connections survive, and ssh RELOADS rather
+# than restarts, so sessions persist.
+#
+# A host's FIRST run still belongs on the console or via bootstrap-remote.sh,
 # not here — that run writes the firewall and network units for the first time.
-# This script is for routine re-application afterwards. Even then, an SSH run
-# is not risk-free: the networkd role restarts systemd-networkd when a unit
-# changes, which can drop the link it is reached over. `check` first, and
-# prefer bootstrap-remote.sh (which detaches, so a dead session cannot kill the
-# run) for anything touching networkd, nftables or the SSH port.
+# This script is for routine re-application afterwards.
 
 set -euo pipefail
 
@@ -73,6 +95,7 @@ usage() { awk 'NR==1{next} /^#/{sub(/^# ?/,"");print;next} {exit}' "$SELF"; }
 # --- global options, before the command ------------------------------------
 CONF=""
 FORCE_VULTR=0
+WITH_NETWORK=0
 while [ "$#" -gt 0 ]; do
   case "${1:-}" in
     --conf)
@@ -80,6 +103,7 @@ while [ "$#" -gt 0 ]; do
       CONF="$2"; shift 2 ;;
     --conf=*) CONF="${1#--conf=}"; shift ;;
     --vultr)  FORCE_VULTR=1; shift ;;
+    --with-network) WITH_NETWORK=1; shift ;;
     *) break ;;
   esac
 done
@@ -162,17 +186,56 @@ if [ "$VAULT_NEEDED" = 1 ] && [ -z "${ANSIBLE_VAULT_PASSWORD_FILE:-}" ]; then
   fi
 fi
 
-# Built as an array and RUN rather than exec'd: exec replaces this shell, which
-# would discard the EXIT trap and leave the generated inventory -- your host
-# list -- behind in TMPDIR.
+# The two roles that can drop the link this run arrives over, held back for BOTH
+# `check` and `apply` so the dry run predicts the real one.
+#
+# They are held back DIFFERENTLY, because the hazards differ:
+#
+#   networkd  --skip-tags, a hard skip. `networkd_apply=false` would be the
+#             obvious knob, but it still WRITES the units and the loopback-only
+#             /etc/network/interfaces stub — deferring an untested network
+#             config to the next reboot, which is a worse failure than an
+#             immediate one: nobody is watching months later. Skipping writes
+#             nothing, so live and on-disk config both stay as they are.
+#
+#   resolved  `resolved_apply=false`, not a skip. Only its LAST few tasks are
+#             dangerous (the resolv.conf swap, then an UNCONDITIONAL
+#             systemd-networkd restart — so with the default profile every
+#             apply would bounce the link, change or no change), and that var
+#             gates exactly those. Its LLMNR/mDNS hardening still converges,
+#             which a tag skip would have thrown away for nothing.
+#
+# Ansible ACCUMULATES repeated --skip-tags (verified with --list-tags), so a
+# --skip-tags of your own in the trailing args adds to this, not replaces it.
+# An -e of your own, however, WINS — later extra-vars override earlier ones --
+# so `-e resolved_apply=true` is a second way to opt back in, per-run.
+NET_SKIP=()
+if [ "$WITH_NETWORK" = 0 ]; then
+  NET_SKIP=(--skip-tags networkd -e resolved_apply=false)
+  case "$cmd" in
+    check|apply)
+      echo "==> holding back the network roles: networkd is skipped, and" >&2
+      echo "    resolved runs with resolved_apply=false. Both restart" >&2
+      echo "    systemd-networkd, which can drop this SSH session." >&2
+      echo "    Converge networking from the console, or pass --with-network." >&2 ;;
+  esac
+fi
+
+# ${A[@]+"${A[@]}"} and not "${A[@]}": under `set -u`, bash 3.2 — which is what
+# /bin/bash still is on macOS — treats an EMPTY array expansion as an unbound
+# variable and aborts. Both arrays here can legitimately be empty.
 case "$cmd" in
-  list)        CMD=(ansible-inventory -i "$INV" "${ARGS[@]}" --graph) ;;   # table already printed above
-  ping)        CMD=(ansible          -i "$INV" "${ARGS[@]}" all -m ansible.builtin.ping) ;;
-  check)       CMD=(ansible-playbook -i "$INV" "${ARGS[@]}" site.yml --check --diff) ;;
-  apply)       CMD=(ansible-playbook -i "$INV" "${ARGS[@]}" site.yml) ;;
-  rotate-keys) CMD=(ansible-playbook -i "$INV" "${ARGS[@]}" site.yml --tags ssh) ;;
+  list)        CMD=(ansible-inventory -i "$INV" ${ARGS[@]+"${ARGS[@]}"} --graph) ;;   # table already printed above
+  ping)        CMD=(ansible          -i "$INV" ${ARGS[@]+"${ARGS[@]}"} all -m ansible.builtin.ping) ;;
+  check)       CMD=(ansible-playbook -i "$INV" ${ARGS[@]+"${ARGS[@]}"} site.yml --check --diff ${NET_SKIP[@]+"${NET_SKIP[@]}"}) ;;
+  apply)       CMD=(ansible-playbook -i "$INV" ${ARGS[@]+"${ARGS[@]}"} site.yml ${NET_SKIP[@]+"${NET_SKIP[@]}"}) ;;
+  # --tags ssh already excludes the network roles; no skip needed.
+  rotate-keys) CMD=(ansible-playbook -i "$INV" ${ARGS[@]+"${ARGS[@]}"} site.yml --tags ssh) ;;
 esac
 
+# Built as an array and RUN rather than exec'd: exec replaces this shell, which
+# would discard the EXIT trap and leave the generated inventory — your host
+# list — behind in TMPDIR.
 status=0
 "${CMD[@]}" "$@" || status=$?
 exit "$status"

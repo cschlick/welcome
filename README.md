@@ -332,13 +332,38 @@ A host's first run writes its firewall and network units for the first time, so
 it belongs on the console or behind `bootstrap-remote.sh`. Add a host to
 `fleet.conf` once it is already hardened.
 
-Re-application over SSH is much safer but **not risk-free**: the `networkd` role
-restarts `systemd-networkd` when a unit changes, which can drop the very link
-the run arrives over. `nftables` replaces its table in a single transaction and
-established connections survive it, and the `ssh` role reloads rather than
-restarts, so existing sessions are kept. For anything touching networkd, the
-SSH port, or a bridge, prefer `bootstrap-remote.sh`, which detaches the run so a
-dead session cannot kill it half-done.
+### The network roles are held back
+
+`networkd` and `resolved` are the only two roles that restart
+`systemd-networkd`, which can drop the very link the run arrives over. Both
+`check` and `apply` therefore hold them back, so the dry run predicts the real
+one:
+
+| Role | How | Why that one |
+| --- | --- | --- |
+| `networkd` | `--skip-tags networkd` | Restarts `systemd-networkd` when a unit changes — on a VM host, reconfiguring the bridge every guest crosses. |
+| `resolved` | `-e resolved_apply=false` | Restarts `systemd-networkd` **unconditionally**, so under the default profile *every* apply would bounce the link, change or no change. |
+
+The two are held back differently on purpose. `networkd_apply=false` looks like
+the matching knob for the first, but it still **writes** the units and the
+loopback-only `/etc/network/interfaces` stub, deferring an untested network
+config to the next reboot — a worse failure than an immediate one, because
+nobody is watching months later. A tag skip writes nothing, so the live and
+on-disk config both stay exactly as they are.
+
+`resolved` is the opposite case: only its last few tasks are dangerous (the
+`/etc/resolv.conf` swap, then that restart), and `resolved_apply` gates exactly
+those. Skipping the whole role would have thrown away its LLMNR/mDNS hardening
+for nothing, so it still converges.
+
+Converge networking from the console, or with `bootstrap-remote.sh`, which
+detaches the run so a dead session cannot kill it half-done. `--with-network`
+removes both guards — reasonable over a path that does not cross the link being
+reconfigured, such as the mesh or a serial console.
+
+The other restart-shaped roles are safe over SSH: `nftables` replaces its table
+in a single transaction, so established connections survive, and the `ssh` role
+*reloads* rather than restarts, so existing sessions are kept.
 
 ## Post-quantum SSH
 
