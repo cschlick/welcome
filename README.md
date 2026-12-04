@@ -314,8 +314,21 @@ fine.
 
 This protects the **session key** against an adversary recording traffic now to
 decrypt it after building a quantum computer. **Authentication here is still
-classical** — host keys and user keys remain Ed25519/RSA. Ciphers and MACs are
-symmetric and already quantum-resistant at these sizes.
+classical** — host keys and user keys remain Ed25519/RSA.
+
+Ciphers are **256-bit only** (`chacha20-poly1305@openssh.com`,
+`aes256-gcm@openssh.com`). `aes128-gcm` is deliberately not offered: Grover's
+algorithm notionally reduces AES-128 to ~2^64 work, making a 128-bit cipher the
+one place this config would undercut its own post-quantum posture. That is a
+margin argument, not a live weakness.
+
+It also closes a gap seen in practice. **A client reorders ciphers by its own
+preference**, and macOS ships `Ciphers ^aes128-gcm@openssh.com,...` in
+`/etc/ssh/crypto.conf` — the `^` prepends it, and a Mac won `aes128-gcm` against
+one of these hosts even though the server listed chacha20 first. Not offering it
+is the only way the server decides. Narrowing is safe: `aes256-gcm@openssh.com`
+landed in OpenSSH 6.2 and `chacha20-poly1305@openssh.com` in 6.5, so no client
+that has `aes128-gcm` lacks both.
 
 Post-quantum *signatures* do now exist in OpenSSH, as a composite
 `mldsa44-ed25519` key type (ML-DSA-44 paired with Ed25519), but they are not
