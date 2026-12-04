@@ -313,11 +313,25 @@ fine.
 ### Scope
 
 This protects the **session key** against an adversary recording traffic now to
-decrypt it after building a quantum computer. **Authentication is still
-classical** — OpenSSH has no post-quantum signature algorithm, so host keys and
-user keys remain Ed25519/RSA. Ciphers and MACs are symmetric and already
-quantum-resistant at these sizes. Anyone claiming fully post-quantum SSH today
-is overselling it.
+decrypt it after building a quantum computer. **Authentication here is still
+classical** — host keys and user keys remain Ed25519/RSA. Ciphers and MACs are
+symmetric and already quantum-resistant at these sizes.
+
+Post-quantum *signatures* do now exist in OpenSSH, as a composite
+`mldsa44-ed25519` key type (ML-DSA-44 paired with Ed25519), but they are not
+usable here yet and are deliberately not enabled:
+
+- **Debian 13 ships OpenSSH 10.0**, which predates the key type. A managed host
+  advertises `server-sig-algs=ssh-ed25519,sk-ssh-ed25519@openssh.com,`
+  `sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256` — no ML-DSA.
+- **The wire name changed between releases.** 10.4/10.5 used
+  `ssh-mldsa44-ed25519@openssh.com`; 10.6 renamed it to `ssh-mldsa44-ed25519`
+  and no longer accepts the old name, so a key generated on 10.4/10.5 stops
+  working after that upgrade. Adopting it before Debian settles on a version
+  would mean re-keying hosts.
+
+So PQ key exchange is enforced and PQ authentication is not. Revisit when
+Debian ships OpenSSH >= 10.6.
 
 The role never names an algorithm blindly: it runs `ssh -Q kex` on the host,
 intersects that with `ssh_kex_algorithms`, and **fails the run** if the
