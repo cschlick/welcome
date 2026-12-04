@@ -50,6 +50,14 @@ Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.
 MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
 PubkeyAcceptedAlgorithms -ecdsa-sha2-nistp*
 HostKeyAlgorithms -ecdsa-sha2-nistp*
+# The two lists above are the ones that carry traffic. These two are inert
+# while HostbasedAuthentication is off and no CA is trusted, but they keep
+# their NIST ECDSA defaults otherwise — so enabling either feature later would
+# silently reintroduce what the lines above just removed. Strip them now.
+# The sk-* (FIDO2) variants are deliberately kept: a hardware security key is
+# not the thing being dropped here.
+CASignatureAlgorithms -ecdsa-sha2-nistp*
+HostbasedAcceptedAlgorithms -ecdsa-sha2-nistp*
 
 LogLevel VERBOSE
 ClientAliveInterval 300

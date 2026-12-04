@@ -9,3 +9,18 @@ cloud_init_datasource_wait: 2
 # Host-key types cloud-init regenerates per instance — no NIST ECDSA, matching
 # the ssh role.
 cloud_init_ssh_genkeytypes: [ed25519, rsa]
+
+# Units enabled so a snapshotted image runs cloud-init on first boot.
+#
+# cloud-init 24.3 split the old cloud-init.service in two: cloud-init-main
+# (the generator//run state) and cloud-init-network (what the old name did).
+# Debian 13 ships 25.x, where cloud-init.service does NOT exist — naming it
+# fails the run, which is how this was found. The task deliberately does not
+# tolerate a missing unit: silently failing to enable cloud-init on an image
+# you then snapshot is far worse than a failed task.
+cloud_init_services:
+  - cloud-init-local.service
+  - cloud-init-network.service
+  - cloud-init-main.service
+  - cloud-config.service
+  - cloud-final.service

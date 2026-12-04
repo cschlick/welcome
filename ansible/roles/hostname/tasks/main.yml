@@ -11,9 +11,12 @@
     owner: root
     group: root
     mode: "0644"
+    unsafe_writes: "{{ hostname_unsafe_writes }}"
   when: system_hostname | length > 0
 
 - name: Set the system hostname
   ansible.builtin.hostname:
     name: "{{ system_hostname }}"
-  when: system_hostname | length > 0
+  when:
+    - system_hostname | length > 0
+    - hostname_apply

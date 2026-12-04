@@ -1,4 +1,13 @@
 ---
+# A minimal Debian root (a container, a debootstrap image) can lack this
+# directory entirely, and the template below fails rather than creating it.
+- name: Ensure the modprobe.d directory exists
+  ansible.builtin.file:
+    path: /etc/modprobe.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
 - name: Install the headless module blacklist
   ansible.builtin.template:
     src: blacklist-desktop.conf.j2

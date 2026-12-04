@@ -3,6 +3,25 @@
   hosts: all
   become: true
   tasks:
+    # A minimal container image has no /etc/modprobe.d, so the seed below has
+    # nowhere to land.
+    - name: Ensure the modprobe.d directory exists
+      ansible.builtin.file:
+        path: /etc/modprobe.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # The role removes a drop-in from /etc/ssh/sshd_config.d and then runs
+    # `sshd -t` to validate what is left, so the scenario needs a real sshd —
+    # the package is what creates that directory too.
+    - name: Install openssh-server
+      ansible.builtin.apt:
+        name: openssh-server
+        state: present
+        update_cache: true
+
     # Stage the three things the role cleans up so verify can prove it acted:
 
     # (1) a stale ipv6-disable modprobe line, plus an unrelated line that must survive

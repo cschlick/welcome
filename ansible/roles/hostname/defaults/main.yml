@@ -3,3 +3,18 @@
 # the hostname unchanged, so the role is a safe no-op when unset. Set it per
 # host in host_vars/<name>.yml (or group_vars).
 system_hostname: ""
+
+# Ansible writes a temp file and renames it over the target, which is atomic
+# and is what you want on a real host. Docker bind-mounts /etc/hosts from
+# outside the container, and renaming onto a bind mount fails with EBUSY — so
+# the molecule scenario sets this true to write in place instead. Leave it
+# false everywhere else: in-place writes can leave a truncated /etc/hosts if
+# the machine dies mid-write, and an unresolvable hostname is a bad outcome.
+hostname_unsafe_writes: false
+
+# When false, keep /etc/hosts resolvable but DON'T drive hostnamectl. Docker
+# bind-mounts /etc/hostname, and hostnamectl cannot write onto a bind mount
+# (EBUSY), so the molecule scenario sets this false — the same staging switch
+# the networkd, resolved, sysctl, module_blacklist and unattended_upgrades
+# roles use for operations a container cannot perform. Real hosts leave it true.
+hostname_apply: true

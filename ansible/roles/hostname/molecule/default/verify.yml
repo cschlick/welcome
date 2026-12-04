@@ -3,17 +3,11 @@
   hosts: all
   become: true
   tasks:
-    - name: Read /etc/hostname
-      ansible.builtin.slurp:
-        src: /etc/hostname
-      register: hostname_file
-
-    - name: Assert the hostname was set
-      ansible.builtin.assert:
-        quiet: true
-        that:
-          - "(hostname_file.content | b64decode).strip() == 'molecule-hostname-test'"
-
+    # Setting the hostname itself is not covered here: hostnamectl cannot write
+    # Docker's bind-mounted /etc/hostname, so converge runs with
+    # hostname_apply: false. What IS covered is the half that has caused real
+    # trouble — an /etc/hosts without a 127.0.1.1 entry makes sudo and anything
+    # else resolving the local name hang.
     - name: Read /etc/hosts
       ansible.builtin.slurp:
         src: /etc/hosts

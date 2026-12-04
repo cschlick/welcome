@@ -2,6 +2,9 @@
 - name: Verify
   hosts: all
   become: true
+  # Check the shipped unit list itself, not a copy of it.
+  vars_files:
+    - ../../defaults/main.yml
   tasks:
     - name: Stat the cloud-init drop-in
       ansible.builtin.stat:
@@ -29,3 +32,23 @@
           - "'ssh_pwauth: false' in (ci_body.content | b64decode)"
           - "'ssh_genkeytypes: [ed25519, rsa]' in (ci_body.content | b64decode)"
           - "'disable_root: true' in (ci_body.content | b64decode)"
+
+    - name: Read the enablement state of each cloud-init unit
+      ansible.builtin.command: "systemctl is-enabled {{ item }}"
+      loop: "{{ cloud_init_services }}"
+      register: ci_units
+      changed_when: false
+      # is-enabled exits non-zero for a disabled unit; let the assert below
+      # report that rather than a bare "Command failed rc=1".
+      failed_when: false
+
+    - name: Assert every cloud-init unit is enabled
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          A cloud-init unit is not enabled. An image snapshotted in this state
+          skips first-boot provisioning entirely.
+        that: item.stdout == 'enabled'
+      loop: "{{ ci_units.results }}"
+      loop_control:
+        label: "{{ item.item }}"

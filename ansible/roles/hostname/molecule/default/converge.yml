@@ -4,5 +4,12 @@
   become: true
   vars:
     system_hostname: molecule-hostname-test
+    # Docker bind-mounts /etc/hosts, and Ansible's atomic write renames a temp
+    # file over the target, which fails with EBUSY on a bind mount. Real hosts
+    # keep the atomic write; see the role defaults.
+    hostname_unsafe_writes: true
+    # hostnamectl writes /etc/hostname, also a bind mount, and that one has no
+    # workaround — so the scenario covers the /etc/hosts half only.
+    hostname_apply: false
   roles:
     - role: hostname

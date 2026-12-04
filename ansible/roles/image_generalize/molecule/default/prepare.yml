@@ -15,6 +15,13 @@
         dest: /root/.bash_history
         mode: "0600"
 
+    # ssh-keygen lives in openssh-client, which a minimal image does not have.
+    - name: Install openssh so host keys can be generated
+      ansible.builtin.apt:
+        name: openssh-client
+        state: present
+        update_cache: true
+
     - name: Ensure at least one SSH host key exists to remove
       ansible.builtin.command: ssh-keygen -A
       changed_when: false
