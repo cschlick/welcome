@@ -43,9 +43,29 @@ ssh_disable_cloudinit_pwauth: true   # when passwords are off, set cloud-init ss
 #   { deploy: ["ssh-ed25519 AAAA... old", "ssh-ed25519 BBBB... new"] }
 ssh_authorized_keys: {}
 
+# Keys to REMOVE, same shape as ssh_authorized_keys: { "<unix-user>": "<key>" }
+# where each value is one key string or a list of them.
+#
+# This is how key ROTATION works here: name the OLD key and it goes away.
+# Removing a specific key is a precise operation; "delete everything not in my
+# list" is a blunt one that happens to also do it, and it takes out every
+# service key on the host as collateral (see ssh_authorized_keys_exclusive).
+#
+# Only the base "<type> <base64>" part has to match -- the trailing comment is
+# ignored -- so a key can be retired without reproducing its comment exactly.
+# Removing a key that is not present is not an error, so an entry can be left
+# here after the rotation has rolled out everywhere.
+ssh_authorized_keys_absent: {}
+
 # When true, each listed user's authorized_keys is made EXACTLY the listed
-# key(s) — anything else is removed. This is what enables key ROTATION: replace
-# a user's key here and re-run with this on to drop the old key. Default false
-# (additive — routine runs never remove a key by surprise); turn it on only for
-# a deliberate rotation, e.g. -e ssh_authorized_keys_exclusive=true.
+# key(s) — anything else is removed.
+#
+# NOT the rotation mechanism: use ssh_authorized_keys_absent for that. This is
+# the blunt "I do not know what is in there, make it exactly this" tool, and it
+# deletes keys the vault was never meant to hold -- btrbk/restic forced-command
+# keys, monitoring agents, CI deploy keys. It was once set true globally in
+# group_vars/all.yml; that is why it is documented this emphatically now.
+#
+# It also breaks a staged rotation: with this on, the "add the new key and test
+# it" step already drops the old one, so there is no step to roll back to.
 ssh_authorized_keys_exclusive: false

@@ -55,9 +55,11 @@
 #   ./fleet.sh apply --limit profile_vmhost       # or one profile's group
 #   ./fleet.sh apply                              # ...then everything
 #   ./fleet.sh apply --forks 1                    # serialise the task stream
-#   # SSH key rotation (after editing encrypted vault.yml):
-#   ./fleet.sh rotate-keys --limit silver                             # 1. add new key, test
-#   ./fleet.sh rotate-keys -e ssh_authorized_keys_exclusive=true      # 2. drop the old key
+#   # SSH key rotation. Put the new key in ssh_authorized_keys and the old one
+#   # in ssh_authorized_keys_absent (both in the encrypted vault.yml), then:
+#   ./fleet.sh rotate-keys --limit silver         # 1. one host, confirm the new key works
+#   ./fleet.sh rotate-keys                        # 2. the rest of the fleet
+#   # Install runs before removal, so a host is never left with neither key.
 #
 # THE NETWORK ROLES ARE HELD BACK. networkd and resolved are the only two roles
 # that restart systemd-networkd, which can drop the very link this run arrives

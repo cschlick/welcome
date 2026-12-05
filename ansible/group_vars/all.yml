@@ -11,7 +11,15 @@ ansible_user: user
 # --- ssh role ---
 # Keys and future private deployment values live in encrypted ../vault.yml.
 ssh_allow_users: ["user"]   # only this user may log in over SSH (AllowUsers)
-ssh_authorized_keys_exclusive: true  # remove keys not present in the vault
+# ssh_authorized_keys_exclusive is deliberately NOT set here. It used to be
+# true, which made every routine apply rewrite authorized_keys to exactly the
+# vault's list -- so a host's SERVICE keys were collateral damage. A real
+# instance: `backup` is a btrbk target, and an apply would have deleted both
+# nas's login key and the restricted forced-command key the snapshots ride on,
+# breaking the backups silently. Those keys are not admin credentials and do
+# not belong in the vault.
+#
+# To retire a key, name it in ssh_authorized_keys_absent. See the ssh role.
 
 # --- greasewood role ---
 # greasewood_join_token lives in encrypted ../vault.yml. Setting it there makes

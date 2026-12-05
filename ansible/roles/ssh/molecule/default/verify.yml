@@ -116,6 +116,37 @@
           - ssh_client_dropin.stat.mode == '0644'
           - ssh_client_dropin.stat.pw_name == 'root'
 
+    # Key rotation is "remove the key you name", not "delete everything not in
+    # the list". The service key below is the regression guard: a global
+    # ssh_authorized_keys_exclusive: true once deleted exactly this kind of
+    # forced-command key on a live host and would have broken its backups.
+    #
+    # The two key bodies are asserted in FULL and differ only in their last
+    # character. An earlier version of this test matched on a hand-counted run
+    # of 'A's, got the length wrong, and so passed vacuously -- the "retired"
+    # assertion can only be trusted if its needle really is the planted key.
+    # Keep these in step with prepare.yml.
+    - name: Read the test account's authorized_keys
+      ansible.builtin.slurp:
+        src: /home/deploy/.ssh/authorized_keys
+      register: ssh_deploy_keys
+
+    - name: Assert the named key was retired and the service key survived
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: "authorized_keys is {{ ssh_deploy_keys.content | b64decode }}"
+        that:
+          # Retired by name, comment and all.
+          - "'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAR' not in (ssh_deploy_keys.content | b64decode)"
+          # Untouched, including its forced-command options.
+          - "'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAS' in (ssh_deploy_keys.content | b64decode)"
+          - "'ssh_filter_btrbk.sh' in (ssh_deploy_keys.content | b64decode)"
+          # Exactly one key left, so nothing lingers in a form the two
+          # assertions above would not have noticed.
+          - >-
+            (ssh_deploy_keys.content | b64decode).split('\n')
+            | select('match', '\\S') | list | length == 1
+
     - name: Stat the main sshd_config
       ansible.builtin.stat:
         path: /etc/ssh/sshd_config

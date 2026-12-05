@@ -51,14 +51,18 @@ nano ~/.config/welcome/vault-password
 The repository is public, so a fresh clone carries the vault ciphertext but
 never the password. Keep the password in your password manager.
 
-> **This rewrites `authorized_keys` to exactly the vaulted key.**
-> `ssh_authorized_keys_exclusive` is `true` in `ansible/group_vars/all.yml`, so
-> any key absent from the vault is removed. Confirm the vaulted key is one you
-> hold before applying to a live host, and keep console access open:
+> **Confirm the vaulted key is one you hold** before applying to a live host,
+> and keep console access open:
 >
 > ```bash
 > ansible-vault view ansible/vault.yml
 > ```
+>
+> Applying is **additive**: a key already on the host that is not in the vault
+> is left alone. That matters because hosts legitimately carry keys the vault
+> was never meant to hold — btrbk or restic forced-command keys, monitoring
+> agents, CI deploy keys. To retire a key, name it in
+> `ssh_authorized_keys_absent` (see [Rotating a key](#rotating-a-key)).
 
 ### Options
 
@@ -364,6 +368,41 @@ reconfigured, such as the mesh or a serial console.
 The other restart-shaped roles are safe over SSH: `nftables` replaces its table
 in a single transaction, so established connections survive, and the `ssh` role
 *reloads* rather than restarts, so existing sessions are kept.
+
+### Rotating a key
+
+Rotation is expressed as *removing the key you name*, not as "delete everything
+not in my list". Put the new key in `ssh_authorized_keys` and the old one in
+`ssh_authorized_keys_absent`, both in the vault:
+
+```yaml
+ssh_authorized_keys:
+  user: "ssh-ed25519 AAAA...new melvin"
+ssh_authorized_keys_absent:
+  user: "ssh-ed25519 AAAA...old melvin-2024"
+```
+
+```bash
+./fleet.sh rotate-keys --limit silver
+```
+
+Then, once you have confirmed the new key works, across the fleet:
+
+```bash
+./fleet.sh rotate-keys
+```
+
+The install runs before the removal, so a host can never be left with neither
+key. Only the `<type> <base64>` part has to match — the trailing comment is
+ignored — and removing a key that is not present is not an error, so the
+`_absent` entry can stay until the rotation has reached every host.
+
+`ssh_authorized_keys_exclusive` still exists for the blunt case ("I do not know
+what is in there, make it exactly this"), but it is off by default and is not
+the rotation mechanism. It was once `true` in `group_vars/all.yml`, which meant
+every routine apply deleted every key the vault did not list; a dry run against
+a btrbk target showed it removing both the peer's login key and the restricted
+forced-command key the snapshots travel over.
 
 ## Post-quantum SSH
 

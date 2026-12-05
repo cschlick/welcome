@@ -1,0 +1,37 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # A real account for the authorized_keys tests below. The ssh role does not
+    # create users (the accounts role does), and authorized_key needs the user
+    # to exist.
+    - name: Create the test account
+      ansible.builtin.user:
+        name: deploy
+        shell: /bin/bash
+        create_home: true
+
+    # copy does not create parent directories, and a fresh account has no .ssh.
+    - name: Create the test account's .ssh directory
+      ansible.builtin.file:
+        path: /home/deploy/.ssh
+        state: directory
+        owner: deploy
+        group: deploy
+        mode: "0700"
+
+    # Two keys planted by hand, standing in for what a real host accumulates:
+    # one SERVICE key that must survive a routine apply, and one admin key that
+    # the converge retires. The service key is the regression this guards --
+    # ssh_authorized_keys_exclusive was once true globally, which deleted
+    # exactly this kind of key (a btrbk forced-command key, on a live host).
+    - name: Plant a service key and a key to be retired
+      ansible.builtin.copy:
+        dest: /home/deploy/.ssh/authorized_keys
+        owner: deploy
+        group: deploy
+        mode: "0600"
+        content: |
+          command="/usr/share/btrbk/scripts/ssh_filter_btrbk.sh --target",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAS service-key
+          ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAR retired-key

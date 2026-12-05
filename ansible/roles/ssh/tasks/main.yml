@@ -68,12 +68,12 @@
       user="{{ item.key }}", value="{{ item.value }}" — put the username on the
       left and the quoted public key(s) on the right.
     quiet: true
-  loop: "{{ ssh_authorized_keys | dict2items }}"
+  loop: "{{ (ssh_authorized_keys | dict2items) + (ssh_authorized_keys_absent | dict2items) }}"
   loop_control:
     label: "{{ item.key }}"
 
-# exclusive makes the user's authorized_keys EXACTLY these keys (enables
-# rotation); a list value installs several keys for the user at once.
+# A list value installs several keys for the user at once. exclusive is OFF by
+# default and is not how rotation works here -- see the defaults file.
 - name: Install authorized keys
   ansible.posix.authorized_key:
     user: "{{ item.key }}"
@@ -81,6 +81,22 @@
     exclusive: "{{ ssh_authorized_keys_exclusive }}"
     state: present
   loop: "{{ ssh_authorized_keys | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+# Retire specific keys. This runs AFTER the install above so that a rotation
+# expressed in one go -- new key into ssh_authorized_keys, old key into
+# ssh_authorized_keys_absent -- cannot leave the user with neither: the
+# replacement is in place before the old one is taken out.
+#
+# Verified against the module: several newline-joined keys in one call are each
+# removed, and the keys not named are left alone.
+- name: Remove retired authorized keys
+  ansible.posix.authorized_key:
+    user: "{{ item.key }}"
+    key: "{{ [item.value] | flatten | join('\n') }}"
+    state: absent
+  loop: "{{ ssh_authorized_keys_absent | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
 

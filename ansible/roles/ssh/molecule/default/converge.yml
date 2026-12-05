@@ -4,5 +4,11 @@
   become: true
   vars:
     ssh_allow_users: ["deploy"]   # prove templating of the AllowUsers list
+    # Retire ONE key by name. ssh_authorized_keys is deliberately left empty:
+    # that keeps password auth on (verify asserts it) and proves removal works
+    # on its own, without an install pass to hide behind. The trailing comment
+    # is omitted on purpose -- only "<type> <base64>" has to match.
+    ssh_authorized_keys_absent:
+      deploy: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAR"
   roles:
     - role: ssh
