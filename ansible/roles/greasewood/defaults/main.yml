@@ -1,10 +1,35 @@
 ---
-# Where the client is installed from. The branch is resolved to its current
-# commit on each run, and pipx reinstalls only when that commit differs from
-# the installed one — so an unchanged branch costs one `git ls-remote`, not a
-# rebuild under the running daemon.
-greasewood_repo_url: https://github.com/cschlick/greasewood.git
-greasewood_ref: main
+# Installed from PyPI, not from a git commit.
+#
+# This used to track the main branch: resolve the branch head with
+# `git ls-remote` on every run, then `pipx install git+<url>@<commit>`. That
+# was wrong in three ways.
+#   - It needed git ON THE TARGET at play time. A --check first run has no git
+#     (the packages role only pretends to install it), so the role failed the
+#     whole play on a dry run. Worse, this is a build-from-source install:
+#     every host compiled the package itself.
+#   - It reached GitHub on EVERY apply, so a network blip failed the run. The
+#     retry loop around it could not help when the failure was a missing
+#     binary rather than a blip.
+#   - "the current main" is not a version. Two hosts hardened a week apart ran
+#     different code with nothing recording which, and a mid-flight commit to
+#     main changed what an apply installed.
+#
+# PyPI fixes all three: no git, no build, one HTTPS fetch of a wheel, and a
+# version number you can point at. Releases are deliberate (v0.9.5 is tagged
+# and published), so a host converges on something that was shipped on purpose.
+greasewood_package: greasewood
+
+# Empty = whatever PyPI has latest, AT FIRST INSTALL ONLY. A routine apply does
+# not then upgrade an already-installed client: Greasewood upgrades itself when
+# its mesh config says so (see greasewood_auto_upgrade), and an upgrade under
+# the running daemon is not something a hardening run should do behind your
+# back.
+#
+# Set a version to pin it, e.g. "0.9.5". The role then installs exactly that
+# and reinstalls when the installed version differs, which is also how you
+# deliberately roll the fleet forward: bump this, commit, apply.
+greasewood_version: ""
 
 # Greasewood invite token used to join the mesh. Empty = install the client but
 # do not join.

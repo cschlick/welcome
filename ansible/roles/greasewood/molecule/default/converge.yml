@@ -1,0 +1,12 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    # Empty token: install the client, do not try to join a mesh.
+    greasewood_join_token: ""
+    # Pinned, so the assertions can check an exact version rather than
+    # whatever PyPI publishes next.
+    greasewood_version: "0.9.5"
+  roles:
+    - role: greasewood

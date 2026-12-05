@@ -159,6 +159,17 @@ The `greasewood` role joins the mesh when `greasewood_join_token` is non-empty
 and the host has no `gw-*` interface yet, so re-runs never re-join. The join
 task is `no_log: true`, keeping the token out of `logs/apply-*.log`.
 
+The client is installed from PyPI with `pipx`. `greasewood_version` empty (the
+default) takes the latest published version **at first install only** — a
+routine apply does not upgrade an already-installed client, because Greasewood
+upgrades itself when its mesh config says so and swapping code under the
+running daemon is not something a hardening run should do unasked. Set a version
+to pin it, and bump that to roll the fleet forward deliberately.
+
+A host still carrying the older git-based install (the role used to track the
+`main` branch and build from source, which needed `git` on every target and
+reached GitHub on every run) is migrated to the PyPI package automatically, once.
+
 > **This repository is public.** A committed vault is readable by anyone, and
 > its history cannot be unpublished — the vault password becomes the only thing
 > standing between a stranger and your mesh. Use a high-entropy vault password,

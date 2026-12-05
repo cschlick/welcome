@@ -1,26 +1,15 @@
 ---
-# Retried: a transient DNS or network blip here used to fail the whole run.
-- name: Resolve the Greasewood branch to a commit
-  ansible.builtin.command:
-    argv:
-      - git
-      - ls-remote
-      - --exit-code
-      - "{{ greasewood_repo_url }}"
-      - "refs/heads/{{ greasewood_ref }}"
-  register: greasewood_remote
-  changed_when: false
-  # check_mode: false because this is a pure QUERY whose answer the set_fact
-  # below needs. Ansible skips `command` in check mode, which leaves stdout
-  # empty and makes that set_fact fail on every --check run.
-  check_mode: false
-  retries: 3
-  delay: 10
-  until: greasewood_remote.rc == 0
-
-# pipx records the spec each package was installed from. Installing from the
-# commit, not the branch name, makes that spec say which commit is installed.
-- name: Read the installed Greasewood spec
+# pipx records what each package was installed from and at what version, so
+# this one query answers both "is it here?" and "is it the right thing?".
+#
+# check_mode: false because this is a pure QUERY the decisions below need.
+# Ansible skips `command` in check mode, which left stdout empty and made the
+# set_fact fail on from_json on every --check run.
+#
+# failed_when: false because on a --check first run pipx is genuinely absent:
+# the packages role that installs it only pretended to. An empty result is
+# handled below and simply means "nothing installed yet".
+- name: Read the installed Greasewood package
   ansible.builtin.command:
     argv:
       - pipx
@@ -29,26 +18,55 @@
       - --json
   register: greasewood_pipx
   changed_when: false
-  # Same reason as above. failed_when: false on top of it, because on a --check
-  # first run pipx is genuinely absent: the packages role that installs it only
-  # PRETENDED to in check mode, so the command exits non-zero. An empty result
-  # is handled below.
   check_mode: false
   failed_when: false
 
-- name: Work out the wanted Greasewood spec
+# Fall back to '{}' BEFORE from_json, and walk with .get(): a trailing
+# `| default('')` cannot rescue this, because a from_json parse error is a hard
+# failure rather than an undefined value, and a missing intermediate key raises
+# instead of returning undefined. Empty stdout is the normal first-run case.
+- name: Work out what is installed and what is wanted
   ansible.builtin.set_fact:
-    greasewood_spec: >-
-      git+{{ greasewood_repo_url }}@{{ greasewood_remote.stdout.split()[0] }}
-    # Fall back to '{}' BEFORE from_json, and walk the result with .get():
-    # a trailing `| default('')` cannot rescue this expression, because a
-    # from_json parse error is a hard failure rather than an undefined value,
-    # and a missing intermediate key raises rather than returning undefined.
-    # Empty stdout happens for real whenever pipx is not installed yet.
-    greasewood_installed_spec: >-
+    greasewood_installed: >-
       {{ (((greasewood_pipx.stdout | default('') | trim) or '{}') | from_json)
          .get('venvs', {}).get('greasewood', {}).get('metadata', {})
-         .get('main_package', {}).get('package_or_url', '') }}
+         .get('main_package', {}) }}
+    greasewood_spec: >-
+      {{ greasewood_package }}{{ '==' ~ greasewood_version if greasewood_version | length > 0 else '' }}
+
+# Was it installed from a package INDEX, or from a VCS / URL / local path?
+#
+# Not an equality test against the package name, which is the obvious thing to
+# write and is wrong: pipx stores the specifier as given, keeping any version
+# (parse_specifier_for_metadata passes remove_version_specifiers=False), so a
+# pinned install records "greasewood==0.9.5". Comparing that to "greasewood"
+# never matches, and the role reinstalls on every single run -- caught by the
+# idempotence test, which is the only reason this is right now.
+#
+# So test the SHAPE instead. A bare requirement has no scheme, no VCS prefix
+# and no path separator; the old branch-tracking install recorded
+# git+https://github.com/cschlick/greasewood.git@<commit>, which fails all
+# three.
+- name: Note whether Greasewood came from a package index
+  ansible.builtin.set_fact:
+    greasewood_from_index: >-
+      {{ greasewood_installed.get('package_or_url', '') | length > 0
+         and greasewood_installed.get('package_or_url', '') is not match('^(git|hg|bzr|svn)\+')
+         and '://' not in greasewood_installed.get('package_or_url', '')
+         and '/' not in greasewood_installed.get('package_or_url', '') }}
+
+# Three reasons to (re)install, kept separate so the condition is readable:
+#   absent   nothing there yet.
+#   migrate  came from a VCS or URL -- moves existing hosts off the old git
+#            install exactly once, then never again.
+#   repin    a version is pinned and the installed one is not it.
+- name: Decide whether Greasewood needs installing
+  ansible.builtin.set_fact:
+    greasewood_needs_install: >-
+      {{ (greasewood_installed.get('package_version', '') | length == 0)
+         or (not greasewood_from_index | bool)
+         or (greasewood_version | length > 0
+             and greasewood_installed.get('package_version', '') != greasewood_version) }}
 
 # The running daemon keeps the old code until it restarts; this role does not
 # restart it, since doing so could cut the connection a remote apply arrived on.
@@ -60,7 +78,7 @@
       - --global
       - --force
       - "{{ greasewood_spec }}"
-  when: greasewood_installed_spec != greasewood_spec
+  when: greasewood_needs_install | bool
 
 # Skipped when the host already has a gw-* link, so a re-run never re-joins a
 # mesh this machine is on. To move a host to a different mesh, leave first.

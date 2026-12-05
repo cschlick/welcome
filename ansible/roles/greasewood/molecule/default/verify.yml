@@ -1,0 +1,49 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read what pipx installed
+      ansible.builtin.command:
+        argv: [pipx, list, --global, --json]
+      register: gw_pipx
+      changed_when: false
+
+    - name: Extract the main package record
+      ansible.builtin.set_fact:
+        gw_main: >-
+          {{ (gw_pipx.stdout | from_json).get('venvs', {}).get('greasewood', {})
+             .get('metadata', {}).get('main_package', {}) }}
+
+    - name: Assert Greasewood came from PyPI at the pinned version
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: "pipx main_package is {{ gw_main }}"
+        that:
+          # A bare requirement, NOT a git+https://... URL. This is the
+          # regression guard: tracking a git branch meant building from source
+          # on every host and needing git at play time.
+          #
+          # pipx keeps the version in the stored specifier, so this is
+          # "greasewood==0.9.5" and NOT the bare name -- asserting equality
+          # with 'greasewood' here would be asserting the wrong thing.
+          - "'git+' not in gw_main.get('package_or_url', '')"
+          - "'://' not in gw_main.get('package_or_url', '')"
+          - gw_main.get('package_or_url', '') == 'greasewood==0.9.5'
+          - gw_main.get('package_version', '') == '0.9.5'
+
+    - name: Confirm git is still absent
+      ansible.builtin.raw: "! command -v git"
+      changed_when: false
+
+    - name: Confirm the gw entry point actually runs
+      ansible.builtin.command:
+        argv: [gw, --version]
+      register: gw_version
+      changed_when: false
+
+    - name: Assert gw reports the pinned version
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: "gw --version said: {{ gw_version.stdout }}"
+        that: "'0.9.5' in gw_version.stdout"

@@ -1,0 +1,16 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # pipx only. NOT git, and NOT the packages role -- the role under test must
+    # install Greasewood from PyPI with no git on the box at all.
+    - name: Install pipx
+      ansible.builtin.apt:
+        name: pipx
+        state: present
+        update_cache: true
+
+    - name: Assert git really is absent, so the test can prove it is unneeded
+      ansible.builtin.raw: "! command -v git"
+      changed_when: false
