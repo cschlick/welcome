@@ -3,24 +3,52 @@
   hosts: all
   become: true
   tasks:
-    - name: Read the baseline checksum
+    - name: Read the baseline checksums
       ansible.builtin.slurp:
-        src: /root/cfg-baseline
-      register: baseline
+        src: /root/cfg-baseline.json
+      register: baseline_raw
 
-    - name: Stat the mesh config now
+    - name: Load the baseline
+      ansible.builtin.set_fact:
+        baseline: "{{ baseline_raw.content | b64decode | from_json }}"
+
+    - name: Stat the already-on configs now
       ansible.builtin.stat:
-        path: /etc/greasewood_home.toml
+        path: "/etc/greasewood_{{ item }}.toml"
       register: cfg_after
+      loop: "{{ baseline.keys() | list }}"
 
-    # The point of this scenario: a configured host comes out untouched.
-    - name: Assert the role did not rewrite an already-correct mesh config
+    # THE POINT: upgrades were already on in every one of these, however it was
+    # spelled, so not one of them may be touched. A format-driven lineinfile
+    # rewrites three of the four and fails here.
+    - name: Assert no already-on config was rewritten
       ansible.builtin.assert:
         quiet: true
         fail_msg: >-
-          /etc/greasewood_home.toml was rewritten. before={{ baseline.content | b64decode }}
-          after={{ cfg_after.stat.checksum }}
-        that: cfg_after.stat.checksum == (baseline.content | b64decode)
+          /etc/greasewood_{{ item.item }}.toml was rewritten
+          (baseline {{ baseline[item.item] }}, now {{ item.stat.checksum }})
+        that: item.stat.checksum == baseline[item.item]
+      loop: "{{ cfg_after.results }}"
+      loop_control:
+        label: "/etc/greasewood_{{ item.item }}.toml"
+
+    # ...and the role must still ACT where upgrades really were off or absent.
+    - name: Read the configs that needed acting on
+      ansible.builtin.slurp:
+        src: "/etc/greasewood_{{ item }}.toml"
+      register: fixed
+      loop: [off, missing]
+
+    - name: Assert automatic upgrades were turned on where they were not
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: "/etc/greasewood_{{ item.item }}.toml is {{ item.content | b64decode }}"
+        that:
+          - "'auto_upgrade = true' in (item.content | b64decode)"
+          - "'auto_upgrade = false' not in (item.content | b64decode)"
+      loop: "{{ fixed.results }}"
+      loop_control:
+        label: "/etc/greasewood_{{ item.item }}.toml"
 
     - name: Read what pipx has
       ansible.builtin.command:

@@ -1,10 +1,24 @@
 ---
 # Puts the container into the state the real fleet is in: Greasewood already
-# installed from PyPI at the pinned version, already on a mesh, and its config
-# already carrying auto_upgrade. The role must then report NO CHANGE.
+# installed from PyPI at the pinned version, already on a mesh, and its configs
+# already carrying auto_upgrade -- in several spellings that all MEAN "on".
+# The role must leave every one of those alone.
 - name: Prepare
   hosts: all
   become: true
+  vars:
+    # Configs whose automatic upgrades are ALREADY ON. Spelled differently on
+    # purpose: the desired state is "upgrades are on", not "the line reads
+    # exactly auto_upgrade = true", and the role used to enforce the latter.
+    already_on:
+      home:  'auto_upgrade = true'
+      tight: 'auto_upgrade=true'
+      caps:  '  auto_upgrade = True'
+      cmt:   'auto_upgrade = true  # set by hand'
+    # Configs that genuinely need acting on.
+    needs_action:
+      off:     'auto_upgrade = false'
+      missing: '# no auto_upgrade key at all'
   tasks:
     - name: Install pipx
       ansible.builtin.apt:
@@ -17,39 +31,62 @@
         argv: [pipx, install, --global, "greasewood==0.9.5"]
       changed_when: true
 
-    # Realism, not a precondition: it makes ansible_facts.interfaces contain a
+    # Realism, not a precondition: it makes ansible_facts.interfaces carry a
     # gw-* link so the role's "already joined" branch is the one under test.
     # failed_when false because the dummy module may not be loadable here, and
-    # an empty join token already skips the join either way.
+    # an empty join token skips the join either way.
     - name: Fake a mesh interface
       ansible.builtin.command:
         argv: [ip, link, add, gw-home, type, dummy]
       changed_when: true
       failed_when: false
 
-    - name: Write a mesh config that already has auto_upgrade set
+    - name: Write mesh configs whose upgrades are already on
       ansible.builtin.copy:
-        dest: /etc/greasewood_home.toml
+        dest: "/etc/greasewood_{{ item.key }}.toml"
         owner: root
         group: root
         mode: "0600"
         content: |
           [node]
-          name = "configured"
+          name = "{{ item.key }}"
 
           [network]
-          auto_upgrade = true
+          {{ item.value }}
           listen_port = 51900
+      loop: "{{ already_on | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
 
-    # Baseline for the verify stage: if the role rewrites this file at all, the
-    # checksum moves and verify fails.
-    - name: Record the config checksum before the role runs
-      ansible.builtin.stat:
-        path: /etc/greasewood_home.toml
-      register: cfg_before
-
-    - name: Save the baseline checksum
+    - name: Write mesh configs that still need acting on
       ansible.builtin.copy:
-        dest: /root/cfg-baseline
-        content: "{{ cfg_before.stat.checksum }}"
+        dest: "/etc/greasewood_{{ item.key }}.toml"
+        owner: root
+        group: root
         mode: "0600"
+        content: |
+          [node]
+          name = "{{ item.key }}"
+
+          [network]
+          {{ item.value }}
+          listen_port = 51900
+      loop: "{{ needs_action | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    # Baseline for verify: if the role rewrites any already-on config, its
+    # checksum moves and verify fails.
+    - name: Checksum the already-on configs before the role runs
+      ansible.builtin.stat:
+        path: "/etc/greasewood_{{ item }}.toml"
+      register: cfg_before
+      loop: "{{ already_on.keys() | list }}"
+
+    - name: Save the baseline checksums
+      ansible.builtin.copy:
+        dest: /root/cfg-baseline.json
+        mode: "0600"
+        content: >-
+          {{ dict(already_on.keys() | list
+                  | zip(cfg_before.results | map(attribute='stat.checksum') | list)) | to_json }}

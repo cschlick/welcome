@@ -152,6 +152,30 @@
   register: greasewood_configs_all
   when: greasewood_auto_upgrade
 
+# The desired state is "automatic upgrades are ON", not "the line reads exactly
+# auto_upgrade = true". Those are different tests, and the role used to apply
+# the second one: lineinfile matching '^\s*auto_upgrade\s*=' rewrites
+# `auto_upgrade=true` into `auto_upgrade = true`, reporting a change on a host
+# whose upgrades were already on. Reformatting is not convergence.
+#
+# So find the configs where it is ALREADY on and leave those completely alone.
+# [Tt]rue because TOML wants lowercase but a hand-edited file may not have it.
+- name: Find mesh configs where automatic upgrades are already on
+  ansible.builtin.find:
+    paths: /etc
+    patterns: "greasewood_*.toml"
+    contains: '^\s*auto_upgrade\s*=\s*[Tt]rue\b'
+  register: greasewood_auto_upgrade_on
+  when: greasewood_auto_upgrade
+
+- name: Work out which mesh configs still need automatic upgrades
+  ansible.builtin.set_fact:
+    greasewood_auto_upgrade_todo: >-
+      {{ (greasewood_configs.files | default([]) | map(attribute='path') | list)
+         | difference(greasewood_auto_upgrade_on.files | default([]) | map(attribute='path') | list)
+         | sort }}
+  when: greasewood_auto_upgrade
+
 - name: Warn about a mesh config with no [network] section
   ansible.builtin.debug:
     msg: >-
@@ -162,16 +186,17 @@
        | difference(greasewood_configs.files | default([]) | map(attribute='path') | list) }}
   when: greasewood_auto_upgrade
 
-- name: Enable automatic upgrades in each mesh config
+# Only the configs that are not already on. A config set to something other
+# than true still matches the regexp, so it is corrected in place rather than
+# gaining a second key.
+- name: Enable automatic upgrades where they are not already on
   ansible.builtin.lineinfile:
-    path: "{{ item.path }}"
+    path: "{{ item }}"
     regexp: '^\s*auto_upgrade\s*='
     line: "auto_upgrade = true"
     insertafter: '^\[network\]'
     state: present
-  loop: "{{ greasewood_configs.files | default([]) }}"
-  loop_control:
-    label: "{{ item.path }}"
+  loop: "{{ greasewood_auto_upgrade_todo | default([]) }}"
   register: greasewood_auto_upgrade_set
   when: greasewood_auto_upgrade
 
@@ -180,12 +205,12 @@
 - name: Restart the daemon so it picks up automatic upgrades
   ansible.builtin.service:
     name: >-
-      greasewood@{{ item.item.path | basename
+      greasewood@{{ item.item | basename
                     | regex_replace('^greasewood_(.*)\.toml$', '\1') }}
     state: restarted
   loop: "{{ greasewood_auto_upgrade_set.results | default([]) }}"
   loop_control:
-    label: "{{ item.item.path | default('') }}"
+    label: "{{ item.item | default('') }}"
   when:
     - item.changed | default(false)
     - (greasewood_join is defined and greasewood_join is not skipped)
@@ -194,15 +219,15 @@
 - name: Report a mesh config that needs a daemon restart
   ansible.builtin.debug:
     msg: >-
-      auto_upgrade is now set in {{ item.item.path }}, but the daemon was not
+      auto_upgrade is now set in {{ item.item }}, but the daemon was not
       restarted because this host was already on the mesh and a restart would
       drop the interface. Apply it when convenient with:
       sudo systemctl restart
-      greasewood@{{ item.item.path | basename
+      greasewood@{{ item.item | basename
                     | regex_replace('^greasewood_(.*)\.toml$', '\1') }}
   loop: "{{ greasewood_auto_upgrade_set.results | default([]) }}"
   loop_control:
-    label: "{{ item.item.path | default('') }}"
+    label: "{{ item.item | default('') }}"
   when:
     - item.changed | default(false)
     - greasewood_join is not defined or greasewood_join is skipped
