@@ -10,6 +10,10 @@
       - "refs/heads/{{ greasewood_ref }}"
   register: greasewood_remote
   changed_when: false
+  # check_mode: false because this is a pure QUERY whose answer the set_fact
+  # below needs. Ansible skips `command` in check mode, which leaves stdout
+  # empty and makes that set_fact fail on every --check run.
+  check_mode: false
   retries: 3
   delay: 10
   until: greasewood_remote.rc == 0
@@ -25,14 +29,26 @@
       - --json
   register: greasewood_pipx
   changed_when: false
+  # Same reason as above. failed_when: false on top of it, because on a --check
+  # first run pipx is genuinely absent: the packages role that installs it only
+  # PRETENDED to in check mode, so the command exits non-zero. An empty result
+  # is handled below.
+  check_mode: false
+  failed_when: false
 
 - name: Work out the wanted Greasewood spec
   ansible.builtin.set_fact:
     greasewood_spec: >-
       git+{{ greasewood_repo_url }}@{{ greasewood_remote.stdout.split()[0] }}
+    # Fall back to '{}' BEFORE from_json, and walk the result with .get():
+    # a trailing `| default('')` cannot rescue this expression, because a
+    # from_json parse error is a hard failure rather than an undefined value,
+    # and a missing intermediate key raises rather than returning undefined.
+    # Empty stdout happens for real whenever pipx is not installed yet.
     greasewood_installed_spec: >-
-      {{ (greasewood_pipx.stdout | from_json).venvs.greasewood.metadata.main_package.package_or_url
-         | default('') }}
+      {{ (((greasewood_pipx.stdout | default('') | trim) or '{}') | from_json)
+         .get('venvs', {}).get('greasewood', {}).get('metadata', {})
+         .get('main_package', {}).get('package_or_url', '') }}
 
 # The running daemon keeps the old code until it restarts; this role does not
 # restart it, since doing so could cut the connection a remote apply arrived on.
