@@ -1,0 +1,37 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the baseline checksum
+      ansible.builtin.slurp:
+        src: /root/cfg-baseline
+      register: baseline
+
+    - name: Stat the mesh config now
+      ansible.builtin.stat:
+        path: /etc/greasewood_home.toml
+      register: cfg_after
+
+    # The point of this scenario: a configured host comes out untouched.
+    - name: Assert the role did not rewrite an already-correct mesh config
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: >-
+          /etc/greasewood_home.toml was rewritten. before={{ baseline.content | b64decode }}
+          after={{ cfg_after.stat.checksum }}
+        that: cfg_after.stat.checksum == (baseline.content | b64decode)
+
+    - name: Read what pipx has
+      ansible.builtin.command:
+        argv: [pipx, list, --global, --json]
+      register: gw_pipx
+      changed_when: false
+
+    - name: Assert the pre-installed client was left exactly as it was
+      ansible.builtin.assert:
+        quiet: true
+        fail_msg: "pipx now reports {{ gw_pipx.stdout | from_json }}"
+        that:
+          - (gw_pipx.stdout | from_json).venvs.greasewood.metadata.main_package.package_or_url == 'greasewood==0.9.5'
+          - (gw_pipx.stdout | from_json).venvs.greasewood.metadata.main_package.package_version == '0.9.5'

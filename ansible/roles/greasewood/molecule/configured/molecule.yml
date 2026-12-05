@@ -1,0 +1,27 @@
+---
+# Reuses the image built for the ssh role (molecule-trixie-systemd). That image
+# deliberately has NO git, which is the point: this role used to shell out to
+# `git ls-remote` and could not install without it.
+#
+# Build:  docker build -t molecule-trixie-systemd ansible/roles/ssh/molecule/default
+role_name_check: 1
+driver:
+  name: docker
+platforms:
+  - name: greasewood-configured
+    image: molecule-trixie-systemd
+    pre_build_image: true
+    command: /lib/systemd/systemd
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /tmp
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "${MOLECULE_PROJECT_DIRECTORY}/.."
+verifier:
+  name: ansible

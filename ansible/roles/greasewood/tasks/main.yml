@@ -57,16 +57,32 @@
 
 # Three reasons to (re)install, kept separate so the condition is readable:
 #   absent   nothing there yet.
-#   migrate  came from a VCS or URL -- moves existing hosts off the old git
-#            install exactly once, then never again.
 #   repin    a version is pinned and the installed one is not it.
+#   migrate  came from a VCS or URL, AND the migration was asked for. Opt-in
+#            precisely because an already-joined host is configured: a routine
+#            apply must report no change on it, and the reinstall disrupts the
+#            running daemon. See greasewood_reinstall_from_index.
 - name: Decide whether Greasewood needs installing
   ansible.builtin.set_fact:
     greasewood_needs_install: >-
       {{ (greasewood_installed.get('package_version', '') | length == 0)
-         or (not greasewood_from_index | bool)
          or (greasewood_version | length > 0
-             and greasewood_installed.get('package_version', '') != greasewood_version) }}
+             and greasewood_installed.get('package_version', '') != greasewood_version)
+         or (not greasewood_from_index | bool
+             and greasewood_reinstall_from_index | bool) }}
+
+- name: Report a client still installed from a VCS or URL
+  ansible.builtin.debug:
+    msg: >-
+      Greasewood here came from
+      {{ greasewood_installed.get('package_or_url', '') }}, not a package
+      index. Left alone: reinstalling recreates the venv under the running
+      daemon. Move it when a brief disruption is acceptable, with
+      -e greasewood_reinstall_from_index=true
+  when:
+    - greasewood_installed.get('package_version', '') | length > 0
+    - not greasewood_from_index | bool
+    - not greasewood_reinstall_from_index | bool
 
 # The running daemon keeps the old code until it restarts; this role does not
 # restart it, since doing so could cut the connection a remote apply arrived on.

@@ -1,0 +1,55 @@
+---
+# Puts the container into the state the real fleet is in: Greasewood already
+# installed from PyPI at the pinned version, already on a mesh, and its config
+# already carrying auto_upgrade. The role must then report NO CHANGE.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install pipx
+      ansible.builtin.apt:
+        name: pipx
+        state: present
+        update_cache: true
+
+    - name: Pre-install Greasewood from PyPI at the pinned version
+      ansible.builtin.command:
+        argv: [pipx, install, --global, "greasewood==0.9.5"]
+      changed_when: true
+
+    # Realism, not a precondition: it makes ansible_facts.interfaces contain a
+    # gw-* link so the role's "already joined" branch is the one under test.
+    # failed_when false because the dummy module may not be loadable here, and
+    # an empty join token already skips the join either way.
+    - name: Fake a mesh interface
+      ansible.builtin.command:
+        argv: [ip, link, add, gw-home, type, dummy]
+      changed_when: true
+      failed_when: false
+
+    - name: Write a mesh config that already has auto_upgrade set
+      ansible.builtin.copy:
+        dest: /etc/greasewood_home.toml
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          [node]
+          name = "configured"
+
+          [network]
+          auto_upgrade = true
+          listen_port = 51900
+
+    # Baseline for the verify stage: if the role rewrites this file at all, the
+    # checksum moves and verify fails.
+    - name: Record the config checksum before the role runs
+      ansible.builtin.stat:
+        path: /etc/greasewood_home.toml
+      register: cfg_before
+
+    - name: Save the baseline checksum
+      ansible.builtin.copy:
+        dest: /root/cfg-baseline
+        content: "{{ cfg_before.stat.checksum }}"
+        mode: "0600"

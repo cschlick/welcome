@@ -1,0 +1,9 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    greasewood_join_token: ""
+    greasewood_version: "0.9.5"
+  roles:
+    - role: greasewood

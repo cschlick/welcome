@@ -31,6 +31,24 @@ greasewood_package: greasewood
 # deliberately roll the fleet forward: bump this, commit, apply.
 greasewood_version: ""
 
+# Reinstall a client that came from somewhere other than a package index (the
+# old branch-tracking git install) so it comes from PyPI instead.
+#
+# OFF by default, for two reasons. A host that already has a working, joined
+# client is CONFIGURED, and a hardening run should report no change on it --
+# switching where the bits came from is a migration, not convergence. And
+# `pipx install --force` tears down and recreates the venv UNDER THE RUNNING
+# DAEMON: the daemon keeps the code it already loaded, but anything it imports
+# or execs afterwards is gone. Doing that to a live mesh node is bad enough;
+# doing it to the whole fleet in one run because the repository changed its
+# install source is worse.
+#
+# The role reports which hosts are still on the old install. Migrate them
+# deliberately, one at a time, when a brief daemon disruption is acceptable:
+#
+#   ./fleet.sh apply --limit silver -e greasewood_reinstall_from_index=true
+greasewood_reinstall_from_index: false
+
 # Greasewood invite token used to join the mesh. Empty = install the client but
 # do not join.
 #
